@@ -1,0 +1,1304 @@
+import { Button } from "@ui-sdk/solid/button";
+import {
+  Drawer,
+  DrawerBackdrop,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "@ui-sdk/solid/drawer";
+import {
+  Toast,
+  ToastClose,
+  ToastDescription,
+  ToastRegion,
+  ToastTitle,
+  createToaster,
+} from "@ui-sdk/solid/toast";
+import { Errored, Show, createMemo, createSignal, lazy, onSettled } from "solid-js";
+import {
+  ApiError,
+  batchMarkRead,
+  batchMoveMail,
+  createAddress,
+  destroyEmails,
+  getAddresses,
+  getMailDetail,
+  getMailList,
+  getSession,
+  markMailRead,
+  markMailUnread,
+  moveMail,
+  postLogout,
+  setAddressEnabled,
+  setUnauthorizedHandler,
+} from "./api";
+import { AuthView } from "./components/AuthView";
+import { IconClose } from "./components/Icons";
+import { MailboxNav } from "./components/MailboxNav";
+import { MessageList } from "./components/MessageList";
+import { MessageReader } from "./components/MessageReader";
+
+const ComposeDialog = lazy(() =>
+  import("./components/ComposeDialog").then((m) => ({ default: m.ComposeDialog })),
+);
+const SettingsDialog = lazy(() =>
+  import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
+);
+import {
+  buildMailUrl,
+  buildReplyQuote,
+  buildReplySubject,
+  extractEmailAddress,
+  readDeepLinkMailId,
+} from "./format";
+import type {
+  AddressItem,
+  AuthPhase,
+  ComposeDraft,
+  Folder,
+  MailDetail,
+  MailListResponse,
+  MailMove,
+  MailSummary,
+  SettingsTab,
+} from "./types";
+
+const SEARCH_DEBOUNCE_MS = 250;
+const BACKGROUND_REFRESH_MS = 30_000;
+const FOREGROUND_REFRESH_MIN_GAP_MS = 5_000;
+
+function isFolder(value: unknown): value is Folder {
+  return (
+    value === "inbox" ||
+    value === "drafts" ||
+    value === "sent" ||
+    value === "archive" ||
+    value === "trash"
+  );
+}
+
+function mergeHeadPage(
+  existing: MailSummary[],
+  fresh: MailSummary[],
+  freshNext: string | null,
+  hasPaginated: boolean,
+): { messages: MailSummary[]; resetCursorToNull: boolean } {
+  if (!hasPaginated || existing.length === 0) {
+    return { messages: fresh, resetCursorToNull: freshNext === null };
+  }
+  if (freshNext === null) {
+    return { messages: fresh, resetCursorToNull: true };
+  }
+  const cutoff = fresh.at(-1);
+  if (!cutoff) {
+    return { messages: fresh, resetCursorToNull: true };
+  }
+  const freshIds = new Set(fresh.map((item) => item.id));
+  const preservedTail = existing.filter(
+    (item) =>
+      !freshIds.has(item.id) &&
+      (item.date < cutoff.date || (item.date === cutoff.date && item.id < cutoff.id)),
+  );
+  return {
+    messages: [...fresh, ...preservedTail],
+    resetCursorToNull: false,
+  };
+}
+
+interface MailboxWorkspaceProps {
+  initialMailId: string | null;
+  onConsumeInitialMailId: () => void;
+  onSignedOut: (message?: string) => void;
+  onNotify: (message: string, kind?: "success" | "error") => void;
+}
+
+function MailboxWorkspace(props: MailboxWorkspaceProps) {
+  const [folder, setFolder] = createSignal<Folder>("inbox");
+  const [addresses, setAddresses] = createSignal<AddressItem[]>([]);
+  const [domain, setDomain] = createSignal("");
+  const [domains, setDomains] = createSignal<string[]>([]);
+  const [catchAllEnabled, setCatchAllEnabled] = createSignal(false);
+  const [tempAutoPurge, setTempAutoPurge] = createSignal(false);
+  const [tempPurgeGraceSeconds, setTempPurgeGraceSeconds] = createSignal(86400);
+  const [selectedAddress, setSelectedAddress] = createSignal("");
+  const [isAdmin, setIsAdmin] = createSignal(false);
+  const [userEmail, setUserEmail] = createSignal("");
+  const [recoveryCodesRemaining, setRecoveryCodesRemaining] = createSignal<number | undefined>(
+    undefined,
+  );
+  const [searchInput, setSearchInput] = createSignal("");
+  const [searchQuery, setSearchQuery] = createSignal("");
+  const [unreadOnly, setUnreadOnly] = createSignal(false);
+  const [inboxUnread, setInboxUnread] = createSignal(0);
+  const [unreadByAlias, setUnreadByAlias] = createSignal<Record<string, number>>({});
+
+  const [messages, setMessages] = createSignal<MailSummary[]>([]);
+  const [nextCursor, setNextCursor] = createSignal<string | null>(null);
+  const [paginated, setPaginated] = createSignal(false);
+  const [listCounts, setListCounts] = createSignal({ total: 0, unread: 0 });
+  const [listLoading, setListLoading] = createSignal(true);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const [loadingMore, setLoadingMore] = createSignal(false);
+  const [listError, setListError] = createSignal<string | null>(null);
+
+  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [checkedIds, setCheckedIds] = createSignal<Set<string>>(new Set());
+  const [activeMessage, setActiveMessage] = createSignal<MailDetail | null>(null);
+  const [readerLoading, setReaderLoading] = createSignal(false);
+  const [movingMessage, setMovingMessage] = createSignal(false);
+  const [readerError, setReaderError] = createSignal<string | null>(null);
+
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  const [composeOpen, setComposeOpen] = createSignal(false);
+  const [composeDraft, setComposeDraft] = createSignal<ComposeDraft | null>(null);
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [settingsTab, setSettingsTab] = createSignal<SettingsTab>("general");
+
+  const enabledAddresses = createMemo(() => addresses().filter((item) => item.enabled));
+
+  let disposed = false;
+  let viewSeq = 0;
+  let detailRequestSeq = 0;
+  let refreshInFlight = false;
+  let lastRefreshAt = 0;
+  let searchTimer: number | undefined;
+  let realtimeSocket: WebSocket | null = null;
+  let realtimeEventSource: EventSource | null = null;
+  let realtimePingTimer: number | undefined;
+  let realtimeReconnectTimer: number | undefined;
+  let realtimeReconnectAttempt = 0;
+  let realtimeConnected = false;
+
+  function clearSearchTimer() {
+    if (searchTimer !== undefined) {
+      window.clearTimeout(searchTimer);
+      searchTimer = undefined;
+    }
+  }
+
+  function closeRealtime() {
+    realtimeConnected = false;
+    if (realtimePingTimer !== undefined) {
+      window.clearInterval(realtimePingTimer);
+      realtimePingTimer = undefined;
+    }
+    if (realtimeReconnectTimer !== undefined) {
+      window.clearTimeout(realtimeReconnectTimer);
+      realtimeReconnectTimer = undefined;
+    }
+    if (realtimeEventSource) {
+      const es = realtimeEventSource;
+      realtimeEventSource = null;
+      es.onopen = null;
+      es.onmessage = null;
+      es.onerror = null;
+      es.close();
+    }
+    if (realtimeSocket) {
+      const sock = realtimeSocket;
+      realtimeSocket = null;
+      sock.onopen = null;
+      sock.onmessage = null;
+      sock.onclose = null;
+      sock.onerror = null;
+      try {
+        sock.close(1000, "Client closed");
+      } catch {
+        // ignore close errors
+      }
+    }
+  }
+
+  function handleRealtimePayload(raw: string) {
+    try {
+      const payload = JSON.parse(raw) as { type?: string };
+      if (payload.type === "mail.new" || payload.type === "state.changed") {
+        refreshAfterMailChange();
+        if (payload.type === "mail.new") {
+          void loadAddresses();
+        }
+      }
+    } catch {
+      // ignore malformed realtime frame
+    }
+  }
+
+  function connectRealtime(transport: "ws" | "sse" = "ws") {
+    if (disposed || realtimeSocket || realtimeEventSource) return;
+
+    if (transport === "sse") {
+      const es = new EventSource("/api/realtime/events");
+      realtimeEventSource = es;
+
+      es.onopen = () => {
+        if (disposed || realtimeEventSource !== es) {
+          es.close();
+          return;
+        }
+        realtimeConnected = true;
+      };
+
+      es.onmessage = (event) => {
+        if (disposed || typeof event.data !== "string") return;
+        handleRealtimePayload(event.data);
+      };
+
+      es.onerror = () => {
+        if (realtimeEventSource !== es) return;
+        realtimeConnected = false;
+        // EventSource auto-reconnects when readyState === CONNECTING; if permanently closed, stop polling guard.
+        if (es.readyState === EventSource.CLOSED) {
+          realtimeEventSource = null;
+        }
+      };
+      return;
+    }
+
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(`${protocol}//${window.location.host}/api/realtime`);
+    realtimeSocket = socket;
+
+    socket.onopen = () => {
+      if (disposed || realtimeSocket !== socket) {
+        socket.close(1000);
+        return;
+      }
+      realtimeConnected = true;
+      realtimeReconnectAttempt = 0;
+      if (realtimePingTimer !== undefined) window.clearInterval(realtimePingTimer);
+      realtimePingTimer = window.setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send("ping");
+        }
+      }, 30_000);
+    };
+
+    socket.onmessage = (event) => {
+      if (disposed || typeof event.data !== "string" || event.data === "pong") return;
+      handleRealtimePayload(event.data);
+    };
+
+    socket.onclose = (event) => {
+      if (realtimeSocket !== socket) return;
+      realtimeSocket = null;
+      realtimeConnected = false;
+      if (realtimePingTimer !== undefined) {
+        window.clearInterval(realtimePingTimer);
+        realtimePingTimer = undefined;
+      }
+      if (disposed || event.code === 1008) return;
+      const delayMs = Math.min(30_000, 2_000 * 2 ** realtimeReconnectAttempt);
+      realtimeReconnectAttempt += 1;
+      realtimeReconnectTimer = window.setTimeout(() => {
+        realtimeReconnectTimer = undefined;
+        connectRealtime("ws");
+      }, delayMs);
+    };
+
+    socket.onerror = () => {
+      socket.close();
+    };
+  }
+
+  async function loadSessionRole() {
+    try {
+      const session = await getSession();
+      if (!disposed) {
+        setIsAdmin(session.authenticated === true && session.isAdmin === true);
+        setUserEmail(session.email ?? "");
+        setRecoveryCodesRemaining(session.recoveryCodesRemaining);
+        if (session.authenticated && session.realtimeEnabled) {
+          connectRealtime(session.realtimeTransport ?? "ws");
+        }
+      }
+    } catch {
+      if (!disposed) setIsAdmin(false);
+    }
+  }
+  async function loadAddresses() {
+    try {
+      const response = await getAddresses();
+      setAddresses(response.addresses);
+      setDomain(response.domain);
+      setDomains(response.domains ?? (response.domain ? [response.domain] : []));
+      setCatchAllEnabled(Boolean(response.catchAllEnabled));
+      setTempAutoPurge(Boolean(response.tempAutoPurge));
+      setTempPurgeGraceSeconds(response.tempPurgeGraceSeconds ?? 86400);
+      const currentFilter = selectedAddress();
+      if (currentFilter && !response.addresses.some((item) => item.address === currentFilter)) {
+        setSelectedAddress("");
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not load mailbox aliases.",
+        "error",
+      );
+    }
+  }
+
+  function getVisibleMail(
+    options: {
+      folder?: Folder;
+      address?: string;
+      query?: string;
+      unreadOnly?: boolean;
+      before?: string;
+    } = {},
+  ) {
+    const targetAddress = options.address ?? selectedAddress();
+    const targetQuery = options.query ?? searchQuery();
+    return getMailList({
+      folder: options.folder ?? folder(),
+      address: targetAddress || undefined,
+      query: targetQuery || undefined,
+      unreadOnly: options.unreadOnly ?? unreadOnly(),
+      before: options.before,
+    });
+  }
+
+  function applyMailCounts(response: MailListResponse) {
+    setListCounts(response.counts);
+    setInboxUnread(response.inboxUnread);
+    setUnreadByAlias(response.unreadByAlias);
+  }
+
+  async function loadMessages(
+    options: { folder?: Folder; address?: string; query?: string; unreadOnly?: boolean } = {},
+  ) {
+    const seq = ++viewSeq;
+
+    setPaginated(false);
+    setNextCursor(null);
+    setLoadingMore(false);
+    setListLoading(true);
+    setListError(null);
+    try {
+      const response = await getVisibleMail(options);
+      if (disposed || seq !== viewSeq) return;
+      setMessages(response.messages);
+      setNextCursor(response.next);
+      applyMailCounts(response);
+      lastRefreshAt = Date.now();
+    } catch (error) {
+      if (disposed || seq !== viewSeq) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      setListError(error instanceof ApiError ? error.message : "Could not load messages.");
+    } finally {
+      if (!disposed && seq === viewSeq) setListLoading(false);
+    }
+  }
+
+  async function refreshMessages(options: { silent?: boolean } = {}) {
+    const silent = options.silent ?? false;
+    if (disposed || refreshInFlight || listLoading() || loadingMore()) return;
+    if (!silent && messages().length === 0 && listError()) {
+      await loadMessages();
+      return;
+    }
+    const seq = viewSeq;
+    refreshInFlight = true;
+    if (!silent) {
+      setRefreshing(true);
+      setListError(null);
+    }
+    try {
+      const response = await getVisibleMail();
+      if (disposed || seq !== viewSeq) return;
+
+      // The loaded tail can contain messages marked read in another session.
+      const keepTail =
+        paginated() && (!unreadOnly() || response.counts.total === listCounts().total);
+      const merged = mergeHeadPage(messages(), response.messages, response.next, keepTail);
+      setMessages(merged.messages);
+      applyMailCounts(response);
+      if (!keepTail || merged.resetCursorToNull) {
+        setNextCursor(response.next);
+        setPaginated(false);
+      }
+      if (silent) {
+        setListError(null);
+      }
+      lastRefreshAt = Date.now();
+    } catch (error) {
+      if (disposed || seq !== viewSeq) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      if (!silent) {
+        setListError(error instanceof ApiError ? error.message : "Could not load messages.");
+      }
+    } finally {
+      refreshInFlight = false;
+      if (!disposed && !silent) setRefreshing(false);
+    }
+  }
+
+  async function loadMore() {
+    const cursor = nextCursor();
+    if (!cursor || loadingMore()) return;
+    const seq = viewSeq;
+    setLoadingMore(true);
+    try {
+      const response = await getVisibleMail({ before: cursor });
+      if (disposed || seq !== viewSeq) return;
+      setMessages((existing) => {
+        const seen = new Set(existing.map((item) => item.id));
+        const added = response.messages.filter((item) => !seen.has(item.id));
+        return [...existing, ...added];
+      });
+      setNextCursor(response.next);
+      applyMailCounts(response);
+      setPaginated(true);
+    } catch (error) {
+      if (disposed || seq !== viewSeq) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not load older messages.",
+        "error",
+      );
+    } finally {
+      if (!disposed && seq === viewSeq) setLoadingMore(false);
+    }
+  }
+
+  function refreshAfterMailChange() {
+    if (disposed) return;
+    if (listLoading() || loadingMore() || refreshInFlight) {
+      void loadMessages();
+    } else {
+      void refreshMessages({ silent: true });
+    }
+  }
+
+  async function openMessage(id: string, options: { syncUrl?: boolean } = {}) {
+    const seq = ++detailRequestSeq;
+    setSelectedId(id);
+    setReaderLoading(true);
+    setReaderError(null);
+
+    if (options.syncUrl !== false) {
+      const nextUrl = buildMailUrl(id);
+      if (
+        nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`
+      ) {
+        window.history.pushState({ mailId: id }, "", nextUrl);
+      }
+    }
+
+    try {
+      const detail = await getMailDetail(id);
+      if (disposed || seq !== detailRequestSeq) return;
+      setActiveMessage(detail);
+      setReaderLoading(false);
+
+      const summaryUnread = messages().find((item) => item.id === id)?.unread ?? false;
+      if (detail.unread || summaryUnread) {
+        try {
+          if (detail.unread) await markMailRead(id);
+        } catch (error) {
+          if (!disposed && !(error instanceof ApiError && error.status === 401)) {
+            props.onNotify("Could not mark the message as read.", "error");
+          }
+          return;
+        }
+        if (disposed) return;
+        setMessages((existing) =>
+          unreadOnly()
+            ? existing.filter((item) => item.id !== id)
+            : existing.map((item) => (item.id === id ? { ...item, unread: false } : item)),
+        );
+        setActiveMessage((current) =>
+          current?.id === id ? { ...current, unread: false } : current,
+        );
+        refreshAfterMailChange();
+      }
+    } catch (error) {
+      if (seq !== detailRequestSeq) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      setActiveMessage(null);
+      setReaderError(error instanceof ApiError ? error.message : "Could not open this message.");
+    } finally {
+      if (seq === detailRequestSeq) setReaderLoading(false);
+    }
+  }
+
+  function closeMessage(options: { syncUrl?: boolean } = {}) {
+    detailRequestSeq += 1;
+    setSelectedId(null);
+    setActiveMessage(null);
+    setReaderError(null);
+    setReaderLoading(false);
+    if (options.syncUrl !== false) {
+      window.history.replaceState({}, "", buildMailUrl(null));
+    }
+  }
+
+  function handleSelectFolder(nextFolder: Folder) {
+    setDrawerOpen(false);
+    setCheckedIds(new Set<string>());
+    if (nextFolder === folder()) {
+      void refreshMessages({ silent: false });
+      return;
+    }
+    setFolder(nextFolder);
+    closeMessage();
+    void loadMessages({ folder: nextFolder });
+  }
+
+  function handleSelectAddress(nextAddress: string) {
+    setDrawerOpen(false);
+    if (nextAddress === selectedAddress()) return;
+    setSelectedAddress(nextAddress);
+    closeMessage();
+    void loadMessages({ address: nextAddress });
+  }
+
+  function handleToggleUnread() {
+    const next = !unreadOnly();
+    setUnreadOnly(next);
+    setMessages([]);
+    void loadMessages({ unreadOnly: next });
+  }
+
+  function applySearch(raw: string) {
+    const normalized = raw.trim();
+    if (normalized === searchQuery()) return;
+    setSearchQuery(normalized);
+    closeMessage();
+    void loadMessages({ query: normalized });
+  }
+
+  function handleSearchInput(next: string) {
+    setSearchInput(next);
+    clearSearchTimer();
+    const normalized = next.trim();
+    if (normalized === "" && searchQuery() !== "") {
+      applySearch("");
+      return;
+    }
+    if (normalized !== searchQuery()) {
+      searchTimer = window.setTimeout(() => {
+        searchTimer = undefined;
+        applySearch(next);
+      }, SEARCH_DEBOUNCE_MS);
+    }
+  }
+
+  function handleSearchSubmit(raw: string) {
+    clearSearchTimer();
+    const normalized = raw.trim();
+    if (normalized !== searchQuery()) {
+      applySearch(raw);
+    } else {
+      void refreshMessages({ silent: false });
+    }
+  }
+
+  function handleClearSearch() {
+    clearSearchTimer();
+    setSearchInput("");
+    if (searchQuery() !== "") {
+      applySearch("");
+    }
+  }
+
+  async function handleMoveMessage(message: MailDetail, target: MailMove) {
+    if (movingMessage()) return;
+    setMovingMessage(true);
+    try {
+      const result = await moveMail(message.id, target);
+      if (disposed) return;
+      const returnedFolder =
+        typeof result === "object" &&
+        result !== null &&
+        "folder" in result &&
+        isFolder(result.folder)
+          ? result.folder
+          : null;
+      const destination: Folder =
+        returnedFolder ?? (target === "restore" ? message.originalFolder : target);
+
+      if (destination !== folder()) {
+        setMessages((existing) => existing.filter((item) => item.id !== message.id));
+        if (selectedId() === message.id) {
+          closeMessage();
+        }
+      } else {
+        setActiveMessage((current) =>
+          current && current.id === message.id ? { ...current, folder: destination } : current,
+        );
+      }
+      refreshAfterMailChange();
+
+      const notice =
+        target === "archive"
+          ? "Moved to Archive"
+          : target === "trash"
+            ? "Moved to Trash"
+            : `Restored to ${destination === "sent" ? "Sent" : "Inbox"}`;
+      props.onNotify(notice, "success");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not move message.",
+        "error",
+      );
+    } finally {
+      if (!disposed) setMovingMessage(false);
+    }
+  }
+
+  async function handleMarkUnread(message: MailDetail) {
+    if (movingMessage()) return;
+    setMovingMessage(true);
+    try {
+      await markMailUnread(message.id);
+      if (disposed) return;
+      setMessages((existing) =>
+        existing.map((item) => (item.id === message.id ? { ...item, unread: true } : item)),
+      );
+      if (selectedId() === message.id) {
+        closeMessage();
+      }
+      props.onNotify("Marked as unread", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      if (disposed) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not mark message as unread.",
+        "error",
+      );
+    } finally {
+      if (!disposed) setMovingMessage(false);
+    }
+  }
+
+  function preferredSenderAlias(candidate?: string): string {
+    const list = enabledAddresses();
+    if (candidate) {
+      const normalized = extractEmailAddress(candidate).toLowerCase();
+      const matched = list.find((item) => item.address.toLowerCase() === normalized);
+      if (matched) return matched.address;
+    }
+    const filtered = selectedAddress();
+    if (filtered && list.some((item) => item.address === filtered)) {
+      return filtered;
+    }
+    return list.find((item) => item.isDefault)?.address ?? list[0]?.address ?? "";
+  }
+
+  function openNewCompose() {
+    setDrawerOpen(false);
+    setComposeDraft({
+      from: preferredSenderAlias(),
+      to: "",
+      subject: "",
+      text: "",
+    });
+    setComposeOpen(true);
+  }
+
+  function openReplyCompose(message: MailDetail) {
+    const isSent = message.originalFolder === "sent";
+    setComposeDraft({
+      from: preferredSenderAlias(isSent ? message.from : message.to),
+      to: isSent ? message.to : extractEmailAddress(message.from),
+      subject: buildReplySubject(message.subject),
+      text: buildReplyQuote(message),
+      replyToId: message.id,
+    });
+    setComposeOpen(true);
+  }
+
+  function openForwardCompose(message: MailDetail) {
+    const body = message.text?.trim() || "";
+    const header = `---------- Forwarded message ---------\nFrom: ${message.from}\nDate: ${message.date}\nSubject: ${message.subject}\nTo: ${message.to}\n\n`;
+    setComposeDraft({
+      from: preferredSenderAlias(message.to),
+      to: "",
+      subject: message.subject.toLowerCase().startsWith("fwd:")
+        ? message.subject
+        : `Fwd: ${message.subject}`,
+      text: `${header}${body}`,
+    });
+    setComposeOpen(true);
+  }
+
+  function openDraftCompose(message: MailDetail) {
+    setComposeDraft({
+      id: message.id,
+      from: preferredSenderAlias(message.from),
+      to: message.to,
+      cc: message.cc,
+      bcc: message.bcc,
+      subject: message.subject,
+      text: message.text ?? "",
+    });
+    setComposeOpen(true);
+  }
+
+  async function handleDestroyMessage(message: MailDetail) {
+    if (movingMessage()) return;
+    setMovingMessage(true);
+    try {
+      await destroyEmails([message.id]);
+      if (disposed) return;
+      setMessages((existing) => existing.filter((item) => item.id !== message.id));
+      if (selectedId() === message.id) closeMessage();
+      props.onNotify("Deleted permanently", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not delete message.",
+        "error",
+      );
+    } finally {
+      if (!disposed) setMovingMessage(false);
+    }
+  }
+
+  function toggleChecked(id: string) {
+    setCheckedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    const list = messages();
+    if (checkedIds().size === list.length) setCheckedIds(new Set<string>());
+    else setCheckedIds(new Set(list.map((m) => m.id)));
+  }
+
+  async function handleBatchMarkRead(read: boolean) {
+    const ids = [...checkedIds()];
+    if (!ids.length) return;
+    try {
+      await batchMarkRead(ids, read);
+      setMessages((existing) =>
+        existing.map((m) => (ids.includes(m.id) ? { ...m, unread: !read } : m)),
+      );
+      setCheckedIds(new Set<string>());
+      props.onNotify(read ? "Marked as read" : "Marked as unread", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      props.onNotify(error instanceof ApiError ? error.message : "Batch update failed.", "error");
+    }
+  }
+
+  async function handleBatchMove(target: MailMove) {
+    const ids = [...checkedIds()];
+    if (!ids.length) return;
+    try {
+      await batchMoveMail(ids, target);
+      setMessages((existing) => existing.filter((m) => !ids.includes(m.id)));
+      if (selectedId() && ids.includes(selectedId()!)) closeMessage();
+      setCheckedIds(new Set<string>());
+      props.onNotify(target === "archive" ? "Archived selected" : "Moved to Trash", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      props.onNotify(error instanceof ApiError ? error.message : "Batch move failed.", "error");
+    }
+  }
+
+  async function handleBatchDestroy() {
+    const ids = [...checkedIds()];
+    if (!ids.length) return;
+    try {
+      await destroyEmails(ids);
+      setMessages((existing) => existing.filter((m) => !ids.includes(m.id)));
+      if (selectedId() && ids.includes(selectedId()!)) closeMessage();
+      setCheckedIds(new Set<string>());
+      props.onNotify("Deleted permanently", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      props.onNotify(error instanceof ApiError ? error.message : "Batch delete failed.", "error");
+    }
+  }
+
+  function openSettings(tab: SettingsTab = "general") {
+    setDrawerOpen(false);
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }
+
+  async function handleLogout() {
+    try {
+      await postLogout();
+    } catch (error) {
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not sign out. Try again.",
+        "error",
+      );
+      return;
+    }
+    props.onSignedOut();
+  }
+
+  async function handleCreateTempAddress(options: {
+    note?: string;
+    ttlMinutes?: number | null;
+    autoPurge?: boolean;
+  }) {
+    try {
+      const created = await createAddress("", domain() || undefined, {
+        kind: "temp",
+        note: options.note,
+        ttlMinutes: options.ttlMinutes,
+        autoPurge: options.autoPurge,
+      });
+      await loadAddresses();
+      try {
+        await navigator.clipboard.writeText(created.address);
+        props.onNotify(`Created & copied ${created.address}`, "success");
+      } catch {
+        props.onNotify(`Created ${created.address}`, "success");
+      }
+    } catch (error) {
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not create temporary alias.",
+        "error",
+      );
+    }
+  }
+
+  async function handleCopyAddress(address: string) {
+    try {
+      await navigator.clipboard.writeText(address);
+      props.onNotify(`Copied ${address}`, "success");
+    } catch {
+      props.onNotify("Could not copy address.", "error");
+    }
+  }
+
+  async function handleToggleAddress(item: AddressItem) {
+    try {
+      await setAddressEnabled(item.address, !item.enabled);
+      await loadAddresses();
+      props.onNotify(`${item.address} ${item.enabled ? "disabled" : "enabled"}`, "success");
+    } catch (error) {
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not update alias.",
+        "error",
+      );
+    }
+  }
+
+  onSettled(() => {
+    disposed = false;
+    void loadSessionRole();
+    void loadAddresses();
+    void loadMessages();
+
+    const deepLinkId = props.initialMailId ?? readDeepLinkMailId(window.location.search);
+    if (deepLinkId) {
+      props.onConsumeInitialMailId();
+      void openMessage(deepLinkId, { syncUrl: false });
+    }
+
+    const onPopState = () => {
+      const targetId = readDeepLinkMailId(window.location.search);
+      if (targetId) {
+        void openMessage(targetId, { syncUrl: false });
+      } else {
+        closeMessage({ syncUrl: false });
+      }
+    };
+
+    const triggerBackgroundRefresh = (minGapMs: number) => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastRefreshAt < minGapMs) return;
+      void refreshMessages({ silent: true });
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (!realtimeConnected) {
+        triggerBackgroundRefresh(BACKGROUND_REFRESH_MS - 1_000);
+      }
+    }, BACKGROUND_REFRESH_MS);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        triggerBackgroundRefresh(FOREGROUND_REFRESH_MIN_GAP_MS);
+      }
+    };
+
+    const onFocus = () => {
+      triggerBackgroundRefresh(FOREGROUND_REFRESH_MIN_GAP_MS);
+    };
+
+    const onOnline = () => {
+      triggerBackgroundRefresh(0);
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (composeOpen() || settingsOpen() || drawerOpen()) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = event.key;
+      if (key === "j" || key === "ArrowDown" || key === "k" || key === "ArrowUp") {
+        const list = messages();
+        if (!list.length) return;
+        event.preventDefault();
+        const currentIndex = list.findIndex((item) => item.id === selectedId());
+        const nextIndex =
+          key === "j" || key === "ArrowDown"
+            ? currentIndex < 0
+              ? 0
+              : Math.min(list.length - 1, currentIndex + 1)
+            : currentIndex < 0
+              ? list.length - 1
+              : Math.max(0, currentIndex - 1);
+        const next = list[nextIndex];
+        if (next && next.id !== selectedId()) {
+          void openMessage(next.id);
+        }
+        return;
+      }
+
+      if (key === "c") {
+        event.preventDefault();
+        openNewCompose();
+        return;
+      }
+
+      if (key === "/") {
+        const searchEl = document.querySelector<HTMLInputElement>(".search-input");
+        if (searchEl) {
+          event.preventDefault();
+          searchEl.focus();
+          searchEl.select();
+        }
+        return;
+      }
+
+      if (key === "Escape" && selectedId()) {
+        event.preventDefault();
+        closeMessage();
+        return;
+      }
+
+      const current = activeMessage();
+      if (!current || readerLoading() || current.id !== selectedId()) return;
+
+      if (key === "r") {
+        event.preventDefault();
+        openReplyCompose(current);
+      } else if (key === "e" && current.folder !== "archive") {
+        event.preventDefault();
+        void handleMoveMessage(current, "archive");
+      } else if (key === "u" && !current.unread && current.originalFolder === "inbox") {
+        event.preventDefault();
+        void handleMarkUnread(current);
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      disposed = true;
+      clearSearchTimer();
+      closeRealtime();
+      window.clearInterval(intervalId);
+      window.removeEventListener("popstate", onPopState);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  });
+
+  return (
+    <div class={["mail-shell", { "reader-active": selectedId() !== null }]}>
+      <aside class="sidebar-pane" aria-label="Mailbox navigation">
+        <MailboxNav
+          folder={folder()}
+          selectedAddress={selectedAddress()}
+          addresses={addresses()}
+          inboxUnread={inboxUnread()}
+          unreadByAlias={unreadByAlias()}
+          domain={domain()}
+          domains={domains()}
+          tempAutoPurge={tempAutoPurge()}
+          onSelectFolder={handleSelectFolder}
+          onSelectAddress={handleSelectAddress}
+          onOpenCompose={openNewCompose}
+          onOpenSettings={openSettings}
+          onLogout={handleLogout}
+          onCreateTempAddress={handleCreateTempAddress}
+          onCopyAddress={handleCopyAddress}
+          onToggleAddress={handleToggleAddress}
+        />
+      </aside>
+
+      <MessageList
+        folder={folder()}
+        selectedAddress={selectedAddress()}
+        searchQuery={searchInput()}
+        activeSearch={searchQuery()}
+        counts={listCounts()}
+        inboxUnread={inboxUnread()}
+        unreadOnly={unreadOnly()}
+        onToggleUnread={handleToggleUnread}
+        addresses={addresses()}
+        messages={messages()}
+        selectedId={selectedId()}
+        checkedIds={checkedIds()}
+        loading={listLoading()}
+        refreshing={refreshing()}
+        loadingMore={loadingMore()}
+        hasMore={nextCursor() !== null}
+        error={listError()}
+        onSelectMessage={(id) => {
+          void openMessage(id);
+        }}
+        onToggleChecked={toggleChecked}
+        onToggleSelectAll={toggleSelectAll}
+        onClearChecked={() => setCheckedIds(new Set<string>())}
+        onBatchMarkRead={handleBatchMarkRead}
+        onBatchMove={handleBatchMove}
+        onBatchDestroy={handleBatchDestroy}
+        onSelectFolder={handleSelectFolder}
+        onSelectAddress={handleSelectAddress}
+        onSearchInput={handleSearchInput}
+        onSearchSubmit={handleSearchSubmit}
+        onClearSearch={handleClearSearch}
+        onRefresh={() => refreshMessages({ silent: false })}
+        onLoadMore={() => loadMore()}
+        onOpenDrawer={() => setDrawerOpen(true)}
+        onOpenCompose={openNewCompose}
+        onNotify={props.onNotify}
+      />
+
+      <MessageReader
+        message={activeMessage()}
+        loading={readerLoading()}
+        moving={movingMessage()}
+        error={readerError()}
+        onBack={() => closeMessage()}
+        onReply={openReplyCompose}
+        onForward={openForwardCompose}
+        onEditDraft={openDraftCompose}
+        onMarkUnread={handleMarkUnread}
+        onMove={handleMoveMessage}
+        onDestroy={handleDestroyMessage}
+        onRetry={() => {
+          const id = selectedId();
+          if (id) void openMessage(id, { syncUrl: false });
+        }}
+        onNotify={props.onNotify}
+      />
+
+      <Drawer side="left" open={drawerOpen()} onOpenChange={(next) => setDrawerOpen(next)}>
+        <DrawerBackdrop />
+        <DrawerContent class="mobile-nav-drawer">
+          <div class="drawer-header">
+            <div>
+              <DrawerTitle>Mailbox</DrawerTitle>
+              <DrawerDescription>Folders, aliases, and settings.</DrawerDescription>
+            </div>
+            <DrawerClose class="icon-btn" aria-label="Close navigation drawer">
+              <IconClose />
+            </DrawerClose>
+          </div>
+          <MailboxNav
+            folder={folder()}
+            selectedAddress={selectedAddress()}
+            addresses={addresses()}
+            inboxUnread={inboxUnread()}
+            unreadByAlias={unreadByAlias()}
+            domain={domain()}
+            domains={domains()}
+            tempAutoPurge={tempAutoPurge()}
+            onSelectFolder={handleSelectFolder}
+            onSelectAddress={handleSelectAddress}
+            onOpenCompose={openNewCompose}
+            onOpenSettings={openSettings}
+            onLogout={handleLogout}
+            onCreateTempAddress={handleCreateTempAddress}
+            onCopyAddress={handleCopyAddress}
+            onToggleAddress={handleToggleAddress}
+          />
+        </DrawerContent>
+      </Drawer>
+
+      <Show when={composeOpen()}>
+        <ComposeDialog
+          open={composeOpen()}
+          draft={composeDraft()}
+          addresses={enabledAddresses()}
+          onOpenChange={(next) => setComposeOpen(next)}
+          onSent={() => {
+            props.onNotify("Message sent", "success");
+            if (folder() === "sent" || folder() === "drafts") {
+              void refreshMessages({ silent: true });
+            }
+          }}
+          onDraftSaved={() => {
+            props.onNotify("Draft saved", "success");
+            if (folder() === "drafts") {
+              void refreshMessages({ silent: true });
+            }
+          }}
+        />
+      </Show>
+
+      <Show when={settingsOpen()}>
+        <SettingsDialog
+          open={settingsOpen()}
+          initialTab={settingsTab()}
+          addresses={addresses()}
+          domain={domain()}
+          domains={domains()}
+          catchAllEnabled={catchAllEnabled()}
+          tempAutoPurge={tempAutoPurge()}
+          tempPurgeGraceSeconds={tempPurgeGraceSeconds()}
+          isAdmin={isAdmin()}
+          userEmail={userEmail()}
+          recoveryCodesRemaining={recoveryCodesRemaining()}
+          onOpenChange={(next) => setSettingsOpen(next)}
+          onAddressesChanged={loadAddresses}
+          onLogout={handleLogout}
+          onNotify={props.onNotify}
+        />
+      </Show>
+    </div>
+  );
+}
+
+export function App() {
+  const toaster = createToaster();
+  const [authPhase, setAuthPhase] = createSignal<AuthPhase>({ kind: "checking" });
+  const [pendingMailId, setPendingMailId] = createSignal<string | null>(
+    readDeepLinkMailId(window.location.search),
+  );
+
+  function notify(message: string, kind: "success" | "error" = "success") {
+    if (kind === "error") {
+      toaster.error(message);
+    } else {
+      toaster.success(message);
+    }
+  }
+
+  onSettled(() => {
+    setUnauthorizedHandler(() => {
+      const currentDeepLink = readDeepLinkMailId(window.location.search);
+      if (currentDeepLink) setPendingMailId(currentDeepLink);
+      setAuthPhase({
+        kind: "login",
+        error: "Your session expired. Sign in again to continue.",
+      });
+    });
+
+    void (async () => {
+      try {
+        const session = await getSession();
+        if (session.authenticated) {
+          setAuthPhase({ kind: "authenticated" });
+        } else {
+          setAuthPhase({ kind: "login", error: null });
+        }
+      } catch (error) {
+        setAuthPhase({
+          kind: "login",
+          error:
+            error instanceof ApiError
+              ? error.message
+              : "Could not verify session. Sign in to continue.",
+        });
+      }
+    })();
+
+    return () => {
+      setUnauthorizedHandler(null);
+      toaster.dismiss();
+    };
+  });
+
+  return (
+    <Errored
+      fallback={(err, reset) => (
+        <main class="auth-shell">
+          <section class="auth-panel" role="alert">
+            <div class="auth-header">
+              <h1>Something went wrong</h1>
+              <p class="auth-lead">{String(err())}</p>
+            </div>
+            <div class="auth-actions">
+              <Button type="button" data-variant="solid" onClick={reset}>
+                Reload view
+              </Button>
+            </div>
+          </section>
+        </main>
+      )}
+    >
+      <Show
+        when={authPhase().kind !== "checking"}
+        fallback={
+          <main class="auth-shell">
+            <div class="boot-status" role="status" aria-live="polite">
+              Checking session…
+            </div>
+          </main>
+        }
+      >
+        <Show
+          when={authPhase().kind === "authenticated"}
+          fallback={
+            <AuthView
+              phase={
+                authPhase() as Exclude<AuthPhase, { kind: "checking" } | { kind: "authenticated" }>
+              }
+              pendingMailId={pendingMailId()}
+              onPhaseChange={(next) => setAuthPhase(next)}
+            />
+          }
+        >
+          <MailboxWorkspace
+            initialMailId={pendingMailId()}
+            onConsumeInitialMailId={() => setPendingMailId(null)}
+            onSignedOut={(message) => {
+              setPendingMailId(readDeepLinkMailId(window.location.search));
+              setAuthPhase({ kind: "login", error: message ?? null });
+            }}
+            onNotify={notify}
+          />
+        </Show>
+      </Show>
+
+      <ToastRegion toaster={toaster} side="bottom" align="end">
+        {() => (
+          <Toast class="mw-toast">
+            <div class="mw-toast-body">
+              <ToastTitle />
+              <ToastDescription />
+            </div>
+            <ToastClose aria-label="Dismiss notification">
+              <IconClose />
+            </ToastClose>
+          </Toast>
+        )}
+      </ToastRegion>
+    </Errored>
+  );
+}

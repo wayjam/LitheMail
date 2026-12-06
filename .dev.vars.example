@@ -1,0 +1,13 @@
+# Required Worker secrets & runtime config.
+# Note: When deploying via the "Deploy to Cloudflare" button, Cloudflare prompts
+# for each uncommented key below and stores it as a Worker secret.
+
+ADMIN_PASSWORD_HASH=
+SETUP_TOKEN=
+NOTIFICATION_SECRET=
+RESEND_API_KEY=
+PUBLIC_URL=https://mail.example.com
+
+# Optional: Cloudflare API token for DNS & Email Routing verification/sync
+# CF_API_TOKEN=
+# CF_ACCOUNT_ID=

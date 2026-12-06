@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lithemail",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": false,
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/jmap/*", "/.well-known/jmap", "/mcp"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lithemail",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MAIL",
+      "bucket_name": "lithemail-files"
+    }
+  ],
+  "vars": {
+    "MAIL_DOMAIN": "example.com",
+    "MAIL_DOMAINS": "example.com, other.example.com",
+    "ADMIN_EMAIL": "admin@example.com"
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  }
+}

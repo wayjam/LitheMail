@@ -1,0 +1,25 @@
+services:
+  lithemail:
+    build: .
+    container_name: lithemail
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      DATA_DIR: "/data"
+      MAIL_DOMAIN: "${MAIL_DOMAIN:-example.com}"
+      MAIL_DOMAINS: "${MAIL_DOMAINS:-example.com}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@example.com}"
+      ADMIN_PASSWORD_HASH: "${ADMIN_PASSWORD_HASH}"
+      SETUP_TOKEN: "${SETUP_TOKEN}"
+      NOTIFICATION_SECRET: "${NOTIFICATION_SECRET}"
+      RESEND_API_KEY: "${RESEND_API_KEY:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-http://localhost:8787}"
+      INBOUND_RELAY_SECRET: "${INBOUND_RELAY_SECRET:-}"
+    volumes:
+      - lithemail_data:/data
+
+volumes:
+  lithemail_data:

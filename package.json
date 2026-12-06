@@ -1,0 +1,75 @@
+{
+  "name": "lithemail",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.4.0",
+  "scripts": {
+    "build": "vite build",
+    "check": "tsc --noEmit && tsc --project worker/tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "dev": "trap 'kill 0' EXIT INT TERM; pnpm run dev:worker & pnpm run dev:ui & wait",
+    "dev:worker": "wrangler dev --ip 127.0.0.1",
+    "dev:ui": "vite",
+    "build:node": "node scripts/build-node.mjs",
+    "start:node": "node dist-server/node.mjs",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "setup:local": "node scripts/setup-local.mjs",
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "test:properties": "node --test scripts/properties.test.mjs",
+    "verify": "pnpm run build && pnpm run build:node && node --test scripts/properties.test.mjs && node scripts/verify.mjs"
+  },
+  "cloudflare": {
+    "bindings": {
+      "MAIL_DOMAIN": {
+        "description": "Primary domain used for mailbox aliases (e.g. `example.com`)."
+      },
+      "MAIL_DOMAINS": {
+        "description": "Optional comma-separated list of allowed mail domains (e.g. `example.com, other.example.com`)."
+      },
+      "ADMIN_EMAIL": {
+        "description": "Initial administrator login email address (e.g. `admin@example.com`)."
+      },
+      "PUBLIC_URL": {
+        "description": "Public HTTPS origin of your deployed LitheMail app (e.g. `https://mail.example.com`), used for deep links in notifications."
+      },
+      "ADMIN_PASSWORD_HASH": {
+        "description": "PBKDF2-SHA256 hash of the initial admin password (`pbkdf2-sha256:100000:<hex-salt>:<hex-digest>`). See README for the one-line generator."
+      },
+      "SETUP_TOKEN": {
+        "description": "Random one-time enrollment token used during first-time admin TOTP setup (`openssl rand -hex 24`)."
+      },
+      "NOTIFICATION_SECRET": {
+        "description": "32-byte random hex key (`openssl rand -hex 32`) used to encrypt stored notification channel credentials. Keep this stable across redeployments."
+      },
+      "RESEND_API_KEY": {
+        "description": "API key from [Resend](https://resend.com/) with sending access for your verified domain."
+      }
+    }
+  },
+  "dependencies": {
+    "@simplewebauthn/browser": "^14.0.0",
+    "@simplewebauthn/server": "^14.1.0",
+    "@solidjs/web": "^2.0.4",
+    "@ui-sdk/core": "0.1.0-beta.17",
+    "@ui-sdk/solid": "0.1.0-beta.17",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "postal-mime": "^2.7.3",
+    "solid-js": "^2.0.4",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "miniflare": "5.20261127.0-beta",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0",
+    "wrangler": "^4.169.0"
+  }
+}
