@@ -3391,7 +3391,7 @@ textarea:focus-visible,
     display: flex;
   }
   .settings-topbar {
-    padding: 0.75rem 1rem;
+    padding: max(0.75rem, env(safe-area-inset-top)) 1rem 0.75rem;
   }
   .sp-back-inbox-btn {
     display: none;
@@ -3438,10 +3438,22 @@ textarea:focus-visible,
 
   .mobile-top-bar {
     display: flex;
+    padding-top: env(safe-area-inset-top);
+    height: calc(3rem + env(safe-area-inset-top));
   }
 
   .mobile-filter-bar {
     display: flex;
+  }
+
+  /* Prevent iOS Safari auto-zoom on focus */
+  input,
+  textarea,
+  select,
+  .temp-note-input,
+  .recipient-input,
+  .alias-select {
+    font-size: 16px !important;
   }
 
   .list-search {
@@ -3487,6 +3499,8 @@ textarea:focus-visible,
   .mobile-reader-bar {
     display: flex;
     align-items: center;
+    padding-top: env(safe-area-inset-top);
+    height: calc(3rem + env(safe-area-inset-top));
   }
 
   .mail-shell:not(.reader-active) .reader-pane {
@@ -3498,7 +3512,8 @@ textarea:focus-visible,
   }
 
   .reader-toolbar {
-    padding: 0 0.75rem;
+    padding: env(safe-area-inset-top) 0.75rem 0;
+    height: calc(3rem + env(safe-area-inset-top));
   }
 
   .ghost-icon-btn {
@@ -3550,6 +3565,15 @@ textarea:focus-visible,
     border: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  .compose-header {
+    padding-top: env(safe-area-inset-top);
+    height: calc(3rem + env(safe-area-inset-top));
+  }
+
+  .compose-footer {
+    padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
   }
 }
 
@@ -3708,6 +3732,12 @@ textarea:focus-visible,
   padding-right: 0.125rem;
   opacity: 0;
   transition: opacity 140ms var(--ease-ui);
+}
+
+@media (hover: none) {
+  .alias-inline-actions {
+    opacity: 1;
+  }
 }
 
 .alias-row-wrap:hover .alias-inline-actions,
