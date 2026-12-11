@@ -7,6 +7,7 @@
   "packageManager": "pnpm@11.4.0",
   "scripts": {
     "build": "vite build",
+    "build:demo": "vite build --mode demo",
     "check": "tsc --noEmit && tsc --project worker/tsconfig.json --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",

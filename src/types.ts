@@ -14,7 +14,10 @@ export interface SessionResponse {
   realtimeTransport?: "ws" | "sse";
 }
 
-export type LoginResponse = { step: "verify" } | { step: "setup"; secret: string; uri: string };
+export type LoginResponse =
+  | { step: "verify" }
+  | { step: "setup"; secret: string; uri: string }
+  | { step: "done" };
 
 export interface VerifyResponse {
   recoveryCodes?: string[];

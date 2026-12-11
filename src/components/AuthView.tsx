@@ -87,7 +87,11 @@ export function AuthView(props: AuthViewProps) {
       setCode("");
       setNewPassword("");
       setConfirmPassword("");
-      if (response.step === "setup") {
+      if (response.step === "done") {
+        setPassword("");
+        setSetupToken("");
+        props.onPhaseChange({ kind: "authenticated" });
+      } else if (response.step === "setup") {
         props.onPhaseChange({
           kind: "setup",
           email: trimmedEmail,

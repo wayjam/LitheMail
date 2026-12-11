@@ -1,8 +1,30 @@
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import solid from "@solidjs/vite-plugin";
-import { defineConfig } from "vite";
+import { type Plugin, defineConfig } from "vite";
 
-export default defineConfig({
-  plugins: [solid()],
+const rootDir = fileURLToPath(new URL(".", import.meta.url));
+const realApiPath = resolve(rootDir, "src/api.ts");
+const demoApiPath = resolve(rootDir, "src/demo-api.ts");
+
+function demoModeAliasPlugin(isDemo: boolean): Plugin | null {
+  if (!isDemo) return null;
+  return {
+    name: "lithemail-demo-api-alias",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (!importer || source === demoApiPath) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved?.id === realApiPath) {
+        return demoApiPath;
+      }
+      return null;
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [demoModeAliasPlugin(mode === "demo"), solid()].filter(Boolean),
   server: {
     host: "localhost",
     port: 5173,
@@ -26,4 +48,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
