@@ -1,17 +1,27 @@
+import { flush } from "solid-js";
+
 const TRANSITION_DURATION_MS = 400;
-const TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
+const TRANSITION_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 const MORPH_NAME = "mail-card-morph";
 
 interface ViewTransitionLike {
   finished: Promise<void>;
+  skipTransition?: () => void;
 }
 
 type DocumentWithViewTransition = Document & {
   startViewTransition?: (callback: () => void | Promise<void>) => ViewTransitionLike;
 };
 
+let activeTransition: ViewTransitionLike | null = null;
+let transitionSeq = 0;
+
 function prefersReducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
+export function isSplitDesktop(): boolean {
+  return window.matchMedia?.("(min-width: 680px)").matches ?? false;
 }
 
 function nextFrame(): Promise<void> {
@@ -47,6 +57,20 @@ function setMorphName(el: HTMLElement | null) {
   if (!el) return;
   el.style.viewTransitionName = MORPH_NAME;
   el.dataset.vtMorph = "true";
+}
+
+function cancelActiveTransition() {
+  if (activeTransition) {
+    const prev = activeTransition;
+    activeTransition = null;
+    try {
+      prev.skipTransition?.();
+    } catch {
+      // ignore if already finished
+    }
+  }
+  clearAllMorphNames();
+  delete document.documentElement.dataset.vtDir;
 }
 
 function runFlipFallback(
@@ -90,6 +114,8 @@ function runFlipFallback(
  * Synchronously morphs position, size, and border-radius over 400ms.
  */
 export function transitionMailOpen(id: string, applyState: () => void): void {
+  cancelActiveTransition();
+
   if (prefersReducedMotion()) {
     applyState();
     return;
@@ -115,15 +141,15 @@ export function transitionMailOpen(id: string, applyState: () => void): void {
     return;
   }
 
-  clearAllMorphNames();
+  const seq = ++transitionSeq;
   rootStyle.setProperty("--vt-from-radius", fromRadius);
   document.documentElement.dataset.vtDir = "open";
   setMorphName(cardEl);
 
-  const vt = doc.startViewTransition(async () => {
+  const vt = doc.startViewTransition(() => {
     clearAllMorphNames();
     applyState();
-    await nextFrame();
+    flush();
     const nextReader = findReaderPane();
     if (nextReader) {
       rootStyle.setProperty("--vt-to-radius", readBorderRadius(nextReader, "10px"));
@@ -131,10 +157,16 @@ export function transitionMailOpen(id: string, applyState: () => void): void {
     }
   });
 
-  void vt.finished.finally(() => {
-    clearAllMorphNames();
-    delete document.documentElement.dataset.vtDir;
-  });
+  activeTransition = vt;
+  void vt.finished
+    .catch(() => {})
+    .finally(() => {
+      if (seq === transitionSeq) {
+        activeTransition = null;
+        clearAllMorphNames();
+        delete document.documentElement.dataset.vtDir;
+      }
+    });
 }
 
 /**
@@ -142,6 +174,8 @@ export function transitionMailOpen(id: string, applyState: () => void): void {
  * Restores along the exact original path over 400ms.
  */
 export function transitionMailClose(closingId: string | null, applyState: () => void): void {
+  cancelActiveTransition();
+
   if (!closingId || prefersReducedMotion()) {
     applyState();
     return;
@@ -173,15 +207,15 @@ export function transitionMailClose(closingId: string | null, applyState: () => 
     return;
   }
 
-  clearAllMorphNames();
+  const seq = ++transitionSeq;
   rootStyle.setProperty("--vt-from-radius", fromRadius);
   document.documentElement.dataset.vtDir = "close";
   setMorphName(readerEl);
 
-  const vt = doc.startViewTransition(async () => {
+  const vt = doc.startViewTransition(() => {
     clearAllMorphNames();
     applyState();
-    await nextFrame();
+    flush();
     const targetCard = findMailCard(closingId);
     if (targetCard) {
       targetCard.scrollIntoView({ block: "nearest" });
@@ -190,8 +224,14 @@ export function transitionMailClose(closingId: string | null, applyState: () => 
     }
   });
 
-  void vt.finished.finally(() => {
-    clearAllMorphNames();
-    delete document.documentElement.dataset.vtDir;
-  });
+  activeTransition = vt;
+  void vt.finished
+    .catch(() => {})
+    .finally(() => {
+      if (seq === transitionSeq) {
+        activeTransition = null;
+        clearAllMorphNames();
+        delete document.documentElement.dataset.vtDir;
+      }
+    });
 }

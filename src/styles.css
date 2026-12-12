@@ -1388,6 +1388,10 @@ textarea:focus-visible,
   opacity: 0;
 }
 
+.message-row-wrap.is-context-open {
+  background: var(--bg-hover);
+}
+
 .message-row {
   appearance: none;
   border: 0;
@@ -1403,6 +1407,8 @@ textarea:focus-visible,
   font: inherit;
   text-align: left;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 
 
@@ -4196,7 +4202,7 @@ textarea:focus-visible,
 
 :root {
   --vt-duration: 400ms;
-  --vt-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --vt-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --vt-from-radius: 8px;
   --vt-to-radius: 10px;
 }
@@ -4210,6 +4216,49 @@ textarea:focus-visible,
   }
 }
 
+@keyframes vt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes reader-sheet-enter {
+  from {
+    opacity: 0.72;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.reader-sheet {
+  animation: reader-sheet-enter 160ms var(--ease-ui);
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
 ::view-transition-group(mail-card-morph) {
   animation-duration: var(--vt-duration);
   animation-timing-function: var(--vt-ease);
@@ -4217,27 +4266,37 @@ textarea:focus-visible,
 
 ::view-transition-image-pair(mail-card-morph) {
   overflow: hidden;
+  isolation: auto;
+  background: var(--bg-canvas);
   border-radius: var(--vt-to-radius);
+  box-shadow:
+    0 0 0 1px var(--border-default),
+    0 12px 32px -8px light-dark(rgba(24, 24, 22, 0.14), rgba(0, 0, 0, 0.52));
   animation: vt-radius-morph var(--vt-duration) var(--vt-ease) both;
 }
 
 ::view-transition-old(mail-card-morph),
 ::view-transition-new(mail-card-morph) {
-  animation-duration: var(--vt-duration);
-  animation-timing-function: var(--vt-ease);
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: none;
   object-position: top left;
+  mix-blend-mode: normal;
 }
 
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: var(--vt-duration);
-  animation-timing-function: var(--vt-ease);
+::view-transition-old(mail-card-morph) {
+  animation: vt-fade-out 180ms ease-out both;
+}
+
+::view-transition-new(mail-card-morph) {
+  animation: vt-fade-in 240ms ease-out both;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .reader-sheet {
+    animation: none;
+  }
+
   ::view-transition-group(mail-card-morph),
   ::view-transition-image-pair(mail-card-morph),
   ::view-transition-old(mail-card-morph),

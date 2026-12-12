@@ -331,157 +331,166 @@ export function MessageReader(props: MessageReaderProps) {
                   </header>
 
                   <div class="reader-scroll" ref={scrollPane} inert={props.loading}>
-                    <div class="reader-sheet">
-                      <h2 class="reader-subject">{msg().subject || "(No subject)"}</h2>
+                    <Show when={msg().id} keyed>
+                      <div class="reader-sheet">
+                        <h2 class="reader-subject">{msg().subject || "(No subject)"}</h2>
 
-                      <div class="reader-meta-block">
-                        <div class="reader-meta-row">
-                          <span class="reader-avatar" aria-hidden="true">
-                            {(displayCorrespondent(primaryParty()).trim()[0] || "?").toUpperCase()}
-                          </span>
-                          <div class="reader-meta-content">
-                            <div class="reader-meta-primary">
-                              <div class="reader-sender-line">
-                                <span class="reader-sender-name">
-                                  {displayCorrespondent(primaryParty())}
-                                </span>
-                                <Show
-                                  when={
-                                    extractEmailAddress(primaryParty()) &&
-                                    displayCorrespondent(primaryParty()).toLowerCase() !==
-                                      extractEmailAddress(primaryParty()).toLowerCase()
-                                  }
-                                >
-                                  <span class="reader-sender-address">
-                                    &lt;{extractEmailAddress(primaryParty())}&gt;
+                        <div class="reader-meta-block">
+                          <div class="reader-meta-row">
+                            <span class="reader-avatar" aria-hidden="true">
+                              {(
+                                displayCorrespondent(primaryParty()).trim()[0] || "?"
+                              ).toUpperCase()}
+                            </span>
+                            <div class="reader-meta-content">
+                              <div class="reader-meta-primary">
+                                <div class="reader-sender-line">
+                                  <span class="reader-sender-name">
+                                    {displayCorrespondent(primaryParty())}
                                   </span>
-                                </Show>
-                              </div>
-                              <time
-                                class="reader-sender-date"
-                                datetime={msg().date}
-                                title={formatFullDate(msg().date)}
-                              >
-                                {formatListDate(msg().date)}
-                              </time>
-                            </div>
-
-                            <div class="reader-meta-secondary">
-                              <div class="reader-to-group">
-                                <span class="reader-to">To: {msg().to || "—"}</span>
-                                <Show when={msg().cc}>
-                                  <span class="reader-to">Cc: {msg().cc}</span>
-                                </Show>
-                                <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
-                                <Show when={msg().listUnsubscribe}>
-                                  {(unsub) => (
-                                    <a
-                                      class="reader-chip"
-                                      href={unsub()}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                    >
-                                      Unsubscribe
-                                    </a>
-                                  )}
-                                </Show>
-                              </div>
-                              <Show when={hasText() && hasHtml()}>
-                                <div class="reader-view-tools">
-                                  <SegmentedControl
-                                    aria-label="Message body format"
-                                    value={bodyMode()}
-                                    onValueChange={(next) => {
-                                      if (next === "plain" || next === "html") {
-                                        setFormatOverride({ id: msg().id, mode: next });
-                                      }
-                                    }}
+                                  <Show
+                                    when={
+                                      extractEmailAddress(primaryParty()) &&
+                                      displayCorrespondent(primaryParty()).toLowerCase() !==
+                                        extractEmailAddress(primaryParty()).toLowerCase()
+                                    }
                                   >
-                                    <SegmentedControlIndicator />
-                                    <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
-                                    <SegmentedControlItem value="html">HTML</SegmentedControlItem>
-                                  </SegmentedControl>
+                                    <span class="reader-sender-address">
+                                      &lt;{extractEmailAddress(primaryParty())}&gt;
+                                    </span>
+                                  </Show>
                                 </div>
-                              </Show>
+                                <time
+                                  class="reader-sender-date"
+                                  datetime={msg().date}
+                                  title={formatFullDate(msg().date)}
+                                >
+                                  {formatListDate(msg().date)}
+                                </time>
+                              </div>
+
+                              <div class="reader-meta-secondary">
+                                <div class="reader-to-group">
+                                  <span class="reader-to">To: {msg().to || "—"}</span>
+                                  <Show when={msg().cc}>
+                                    <span class="reader-to">Cc: {msg().cc}</span>
+                                  </Show>
+                                  <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
+                                  <Show when={msg().listUnsubscribe}>
+                                    {(unsub) => (
+                                      <a
+                                        class="reader-chip"
+                                        href={unsub()}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                      >
+                                        Unsubscribe
+                                      </a>
+                                    )}
+                                  </Show>
+                                </div>
+                                <Show when={hasText() && hasHtml()}>
+                                  <div class="reader-view-tools">
+                                    <SegmentedControl
+                                      aria-label="Message body format"
+                                      value={bodyMode()}
+                                      onValueChange={(next) => {
+                                        if (next === "plain" || next === "html") {
+                                          setFormatOverride({ id: msg().id, mode: next });
+                                        }
+                                      }}
+                                    >
+                                      <SegmentedControlIndicator />
+                                      <SegmentedControlItem value="plain">
+                                        Plain
+                                      </SegmentedControlItem>
+                                      <SegmentedControlItem value="html">HTML</SegmentedControlItem>
+                                    </SegmentedControl>
+                                  </div>
+                                </Show>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
 
-                      <Show when={verificationCode()}>
-                        {(code) => (
-                          <div class="verification-code">
-                            <div class="verification-code-main">
-                              <span class="verification-code-label">Verification code</span>
-                              <code>{code()}</code>
+                        <Show when={verificationCode()}>
+                          {(code) => (
+                            <div class="verification-code">
+                              <div class="verification-code-main">
+                                <span class="verification-code-label">Verification code</span>
+                                <code>{code()}</code>
+                              </div>
+                              <Button
+                                type="button"
+                                onClick={() => void copyVerificationCode(code())}
+                              >
+                                {copiedCode() ? <IconCheck /> : <IconCopy />}
+                                <span>{copiedCode() ? "Copied" : "Copy"}</span>
+                              </Button>
                             </div>
-                            <Button type="button" onClick={() => void copyVerificationCode(code())}>
-                              {copiedCode() ? <IconCheck /> : <IconCopy />}
-                              <span>{copiedCode() ? "Copied" : "Copy"}</span>
-                            </Button>
-                          </div>
-                        )}
-                      </Show>
+                          )}
+                        </Show>
 
-                      <div class="reader-body">
-                        <Show
-                          when={bodyMode() === "html" && hasHtml()}
-                          fallback={
-                            <Show
-                              when={hasText()}
-                              fallback={
-                                <p class="reader-empty-body">
-                                  This message has no readable body content.
-                                </p>
-                              }
-                            >
-                              <pre class="plain-body">{msg().text}</pre>
+                        <div class="reader-body">
+                          <Show
+                            when={bodyMode() === "html" && hasHtml()}
+                            fallback={
+                              <Show
+                                when={hasText()}
+                                fallback={
+                                  <p class="reader-empty-body">
+                                    This message has no readable body content.
+                                  </p>
+                                }
+                              >
+                                <pre class="plain-body">{msg().text}</pre>
+                              </Show>
+                            }
+                          >
+                            <div class="sandbox-notice">
+                              Sandboxed HTML view. Scripts, external images, fonts, and network
+                              requests are blocked.
+                            </div>
+                            <Show when={msg().id} keyed>
+                              <iframe
+                                class="html-sandbox"
+                                title={`HTML message: ${msg().subject || "Untitled"}`}
+                                sandbox="allow-popups allow-popups-to-escape-sandbox"
+                                referrerpolicy="no-referrer"
+                                srcdoc={sandboxDoc()}
+                              />
                             </Show>
-                          }
-                        >
-                          <div class="sandbox-notice">
-                            Sandboxed HTML view. Scripts, external images, fonts, and network
-                            requests are blocked.
-                          </div>
-                          <Show when={msg().id} keyed>
-                            <iframe
-                              class="html-sandbox"
-                              title={`HTML message: ${msg().subject || "Untitled"}`}
-                              sandbox="allow-popups allow-popups-to-escape-sandbox"
-                              referrerpolicy="no-referrer"
-                              srcdoc={sandboxDoc()}
-                            />
                           </Show>
+                        </div>
+
+                        <Show when={msg().attachments.length > 0}>
+                          <section class="attachments-bar" aria-label="Attachments">
+                            <ul class="attachment-list">
+                              <For each={msg().attachments}>
+                                {(att) => (
+                                  <li>
+                                    <a
+                                      class="attachment-chip"
+                                      href={attachmentUrl(msg().id, att.id)}
+                                      download={att.name}
+                                    >
+                                      <span class="attachment-icon" aria-hidden="true">
+                                        <IconPaperclip />
+                                      </span>
+                                      <span class="attachment-name">{att.name}</span>
+                                      <span class="attachment-size">{formatBytes(att.size)}</span>
+                                      <span class="attachment-download" aria-hidden="true">
+                                        <IconDownload />
+                                      </span>
+                                    </a>
+                                  </li>
+                                )}
+                              </For>
+                            </ul>
+                          </section>
                         </Show>
                       </div>
-
-                      <Show when={msg().attachments.length > 0}>
-                        <section class="attachments-bar" aria-label="Attachments">
-                          <ul class="attachment-list">
-                            <For each={msg().attachments}>
-                              {(att) => (
-                                <li>
-                                  <a
-                                    class="attachment-chip"
-                                    href={attachmentUrl(msg().id, att.id)}
-                                    download={att.name}
-                                  >
-                                    <span class="attachment-icon" aria-hidden="true">
-                                      <IconPaperclip />
-                                    </span>
-                                    <span class="attachment-name">{att.name}</span>
-                                    <span class="attachment-size">{formatBytes(att.size)}</span>
-                                    <span class="attachment-download" aria-hidden="true">
-                                      <IconDownload />
-                                    </span>
-                                  </a>
-                                </li>
-                              )}
-                            </For>
-                          </ul>
-                        </section>
-                      </Show>
-                    </div>
+                    </Show>
                   </div>
 
                   {/* Mobile-only flat pinned Reply bar */}

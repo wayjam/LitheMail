@@ -1,18 +1,26 @@
 import { Button } from "@ui-sdk/solid/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input";
-import { For, Show, createSignal } from "solid-js";
-import { displayCorrespondent, formatListDate } from "../format";
+import { For, Show, createSignal, onSettled } from "solid-js";
+import { displayCorrespondent, extractEmailAddress, formatListDate } from "../format";
 import type { AddressItem, Folder, MailMove, MailSummary } from "../types";
 import {
+  IconArchive,
   IconCheck,
+  IconCheckCircle,
   IconChevronDown,
   IconClose,
   IconCompose,
+  IconCopy,
+  IconMail,
   IconMenu,
   IconRefresh,
+  IconRestore,
   IconSearch,
+  IconTrash,
 } from "./Icons";
+
+const LONG_PRESS_MS = 450;
 
 export interface MessageListProps {
   folder: Folder;
@@ -39,6 +47,9 @@ export interface MessageListProps {
   onBatchMarkRead: (read: boolean) => Promise<void> | void;
   onBatchMove: (target: MailMove) => Promise<void> | void;
   onBatchDestroy: () => Promise<void> | void;
+  onQuickMarkRead?: (item: MailSummary, read: boolean) => Promise<void> | void;
+  onQuickMoveMessage?: (item: MailSummary, target: MailMove) => Promise<void> | void;
+  onQuickDestroyMessage?: (item: MailSummary) => Promise<void> | void;
   onSelectFolder: (folder: Folder) => void;
   onSelectAddress: (address: string) => void;
   onSearchInput: (value: string) => void;
@@ -76,6 +87,93 @@ const FOLDER_META: Record<Folder, { label: string; emptyCopy: string }> = {
 
 export function MessageList(props: MessageListProps) {
   const [searchOpen, setSearchOpen] = createSignal(false);
+  const [contextMenu, setContextMenu] = createSignal<{
+    item: MailSummary;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  let longPressTimer: number | undefined;
+  let longPressStart: { x: number; y: number } | null = null;
+  let suppressNextClick = false;
+
+  function clearLongPress() {
+    if (longPressTimer !== undefined) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = undefined;
+    }
+    longPressStart = null;
+  }
+
+  function openMenuAt(item: MailSummary, clientX: number, clientY: number) {
+    const menuWidth = 216;
+    const menuHeight = 224;
+    const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8));
+    const y = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 8));
+    setContextMenu({ item, x, y });
+  }
+
+  function handleMessageContextMenu(event: MouseEvent, item: MailSummary) {
+    event.preventDefault();
+    openMenuAt(item, event.clientX, event.clientY);
+  }
+
+  function handleMessageTouchStart(event: TouchEvent, item: MailSummary) {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    clearLongPress();
+    suppressNextClick = false;
+    longPressStart = { x: touch.clientX, y: touch.clientY };
+    longPressTimer = window.setTimeout(() => {
+      longPressTimer = undefined;
+      suppressNextClick = true;
+      openMenuAt(item, touch.clientX, touch.clientY);
+    }, LONG_PRESS_MS);
+  }
+
+  function handleMessageTouchMove(event: TouchEvent) {
+    if (!longPressStart || event.touches.length !== 1) {
+      clearLongPress();
+      return;
+    }
+    const touch = event.touches[0];
+    const dx = Math.abs(touch.clientX - longPressStart.x);
+    const dy = Math.abs(touch.clientY - longPressStart.y);
+    if (dx > 10 || dy > 10) clearLongPress();
+  }
+
+  async function handleCopyCorrespondent(item: MailSummary) {
+    const raw =
+      item.originalFolder === "sent" || item.originalFolder === "drafts" ? item.to : item.from;
+    const address = extractEmailAddress(raw || "");
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      props.onNotify?.(`Copied ${address}`, "success");
+    } catch {
+      props.onNotify?.("Could not copy address.", "error");
+    }
+  }
+
+  onSettled(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && contextMenu()) {
+        event.preventDefault();
+        setContextMenu(null);
+      }
+    };
+    const onResize = () => {
+      if (contextMenu()) setContextMenu(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      clearLongPress();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
+  });
+
   const heading = () => FOLDER_META[props.folder].label;
   const correspondent = (item: MailSummary) =>
     item.originalFolder === "sent" || item.originalFolder === "drafts"
@@ -330,7 +428,14 @@ export function MessageList(props: MessageListProps) {
         )}
       </Show>
 
-      <div class="list-scroll" role="region" aria-label="Message list">
+      <div
+        class="list-scroll"
+        role="region"
+        aria-label="Message list"
+        onScroll={() => {
+          if (contextMenu()) setContextMenu(null);
+        }}
+      >
         <Show
           when={!props.loading || props.messages.length > 0}
           fallback={
@@ -392,6 +497,7 @@ export function MessageList(props: MessageListProps) {
                 {(item) => {
                   const isChecked = () => props.checkedIds.has(item.id);
                   const isSelected = () => props.selectedId === item.id;
+                  const isContextOpen = () => contextMenu()?.item.id === item.id;
                   return (
                     <li
                       data-mail-id={item.id}
@@ -400,6 +506,7 @@ export function MessageList(props: MessageListProps) {
                         {
                           "is-checked": isChecked(),
                           "is-selected": isSelected(),
+                          "is-context-open": isContextOpen(),
                         },
                       ]}
                     >
@@ -424,7 +531,18 @@ export function MessageList(props: MessageListProps) {
                           },
                         ]}
                         aria-current={props.selectedId === item.id ? "true" : undefined}
-                        onClick={() => props.onSelectMessage(item.id)}
+                        onContextMenu={(e) => handleMessageContextMenu(e, item)}
+                        onTouchStart={(e) => handleMessageTouchStart(e, item)}
+                        onTouchMove={handleMessageTouchMove}
+                        onTouchEnd={clearLongPress}
+                        onTouchCancel={clearLongPress}
+                        onClick={() => {
+                          if (suppressNextClick) {
+                            suppressNextClick = false;
+                            return;
+                          }
+                          props.onSelectMessage(item.id);
+                        }}
                       >
                         <span class="message-leading">
                           <Show when={item.unread}>
@@ -468,6 +586,158 @@ export function MessageList(props: MessageListProps) {
           </Show>
         </Show>
       </div>
+
+      <Show when={contextMenu()}>
+        {(menu) => {
+          const target = () => menu().item;
+          const isChecked = () => props.checkedIds.has(target().id);
+          const isOutgoing = () =>
+            target().originalFolder === "sent" || target().originalFolder === "drafts";
+          return (
+            <>
+              <div
+                class="alias-context-backdrop"
+                onClick={() => setContextMenu(null)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setContextMenu(null);
+                }}
+              />
+              <div
+                class="alias-context-menu"
+                role="menu"
+                aria-label={`Actions for ${target().subject || "message"}`}
+                style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
+              >
+                <div
+                  class="alias-context-header"
+                  title={target().subject || correspondent(target())}
+                >
+                  {target().subject || "(No subject)"}
+                </div>
+                <Show when={props.folder === "inbox" && props.onQuickMarkRead}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="alias-context-item"
+                    onClick={() => {
+                      const item = target();
+                      setContextMenu(null);
+                      void props.onQuickMarkRead?.(item, item.unread);
+                    }}
+                  >
+                    <IconMail />
+                    <span>{target().unread ? "Mark as read" : "Mark as unread"}</span>
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="alias-context-item"
+                  onClick={() => {
+                    const id = target().id;
+                    setContextMenu(null);
+                    props.onToggleChecked(id);
+                  }}
+                >
+                  <IconCheckCircle />
+                  <span>{isChecked() ? "Deselect" : "Select"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="alias-context-item"
+                  onClick={() => {
+                    const item = target();
+                    setContextMenu(null);
+                    void handleCopyCorrespondent(item);
+                  }}
+                >
+                  <IconCopy />
+                  <span>{isOutgoing() ? "Copy recipient" : "Copy sender"}</span>
+                </button>
+                <Show
+                  when={
+                    props.onQuickMoveMessage &&
+                    props.folder !== "archive" &&
+                    props.folder !== "drafts"
+                  }
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="alias-context-item"
+                    onClick={() => {
+                      const item = target();
+                      setContextMenu(null);
+                      void props.onQuickMoveMessage?.(item, "archive");
+                    }}
+                  >
+                    <IconArchive />
+                    <span>Archive</span>
+                  </button>
+                </Show>
+                <Show
+                  when={
+                    props.onQuickMoveMessage &&
+                    (props.folder === "archive" || props.folder === "trash")
+                  }
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="alias-context-item"
+                    onClick={() => {
+                      const item = target();
+                      setContextMenu(null);
+                      void props.onQuickMoveMessage?.(item, "restore");
+                    }}
+                  >
+                    <IconRestore />
+                    <span>Restore</span>
+                  </button>
+                </Show>
+                <Show
+                  when={props.folder !== "trash" && props.folder !== "drafts"}
+                  fallback={
+                    <Show when={props.onQuickDestroyMessage}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="alias-context-item is-danger"
+                        onClick={() => {
+                          const item = target();
+                          setContextMenu(null);
+                          void props.onQuickDestroyMessage?.(item);
+                        }}
+                      >
+                        <IconTrash />
+                        <span>Delete permanently</span>
+                      </button>
+                    </Show>
+                  }
+                >
+                  <Show when={props.onQuickMoveMessage}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="alias-context-item is-danger"
+                      onClick={() => {
+                        const item = target();
+                        setContextMenu(null);
+                        void props.onQuickMoveMessage?.(item, "trash");
+                      }}
+                    >
+                      <IconTrash />
+                      <span>Move to Trash</span>
+                    </button>
+                  </Show>
+                </Show>
+              </div>
+            </>
+          );
+        }}
+      </Show>
     </section>
   );
 }

@@ -64,7 +64,7 @@ import type {
   MailSummary,
   SettingsTab,
 } from "./types";
-import { transitionMailClose, transitionMailOpen } from "./view-transition";
+import { isSplitDesktop, transitionMailClose, transitionMailOpen } from "./view-transition";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const BACKGROUND_REFRESH_MS = 30_000;
@@ -474,17 +474,13 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   }
 
   async function openMessage(id: string, options: { syncUrl?: boolean; animate?: boolean } = {}) {
+    const prevSelectedId = selectedId();
+    const isSameSelection = prevSelectedId === id && !readerError();
     const seq = ++detailRequestSeq;
-    const applyOpen = () => {
-      setSelectedId(id);
-      setReaderLoading(true);
-      setReaderError(null);
-    };
-    if (options.animate !== false) {
-      transitionMailOpen(id, applyOpen);
-    } else {
-      applyOpen();
-    }
+    const shouldMorph =
+      options.animate !== false &&
+      !isSameSelection &&
+      (prevSelectedId === null || !isSplitDesktop());
 
     if (options.syncUrl !== false) {
       const nextUrl = buildMailUrl(id);
@@ -495,10 +491,38 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       }
     }
 
-    try {
-      const detail = await getMailDetail(id);
+    const detailPromise = getMailDetail(id);
+    let prefetchedDetail: MailDetail | null = null;
+
+    if (shouldMorph) {
+      const fastDetail = await Promise.race([
+        detailPromise.catch(() => null),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 60)),
+      ]);
       if (disposed || seq !== detailRequestSeq) return;
-      setActiveMessage(detail);
+      prefetchedDetail = fastDetail;
+      transitionMailOpen(id, () => {
+        setSelectedId(id);
+        setReaderError(null);
+        if (prefetchedDetail) {
+          setActiveMessage(prefetchedDetail);
+          setReaderLoading(false);
+        } else {
+          setReaderLoading(true);
+        }
+      });
+    } else {
+      setSelectedId(id);
+      setReaderLoading(true);
+      setReaderError(null);
+    }
+
+    try {
+      const detail = prefetchedDetail ?? (await detailPromise);
+      if (disposed || seq !== detailRequestSeq) return;
+      if (!prefetchedDetail) {
+        setActiveMessage(detail);
+      }
       setReaderLoading(false);
 
       const summaryUnread = messages().find((item) => item.id === id)?.unread ?? false;
@@ -838,6 +862,88 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
+  async function handleQuickMarkRead(item: MailSummary, read: boolean) {
+    try {
+      if (read) await markMailRead(item.id);
+      else await markMailUnread(item.id);
+      if (disposed) return;
+      setMessages((existing) =>
+        unreadOnly() && read
+          ? existing.filter((m) => m.id !== item.id)
+          : existing.map((m) => (m.id === item.id ? { ...m, unread: !read } : m)),
+      );
+      setActiveMessage((current) =>
+        current?.id === item.id ? { ...current, unread: !read } : current,
+      );
+      if (!read && selectedId() === item.id) {
+        closeMessage();
+      }
+      props.onNotify(read ? "Marked as read" : "Marked as unread", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      if (disposed) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not update message.",
+        "error",
+      );
+    }
+  }
+
+  async function handleQuickMoveMessage(item: MailSummary, target: MailMove) {
+    try {
+      const result = await moveMail(item.id, target);
+      if (disposed) return;
+      const returnedFolder =
+        typeof result === "object" &&
+        result !== null &&
+        "folder" in result &&
+        isFolder(result.folder)
+          ? result.folder
+          : null;
+      const destination: Folder =
+        returnedFolder ?? (target === "restore" ? item.originalFolder : target);
+
+      if (destination !== folder()) {
+        setMessages((existing) => existing.filter((m) => m.id !== item.id));
+        if (selectedId() === item.id) closeMessage({ animate: false });
+      }
+      refreshAfterMailChange();
+      const notice =
+        target === "archive"
+          ? "Moved to Archive"
+          : target === "trash"
+            ? "Moved to Trash"
+            : `Restored to ${destination === "sent" ? "Sent" : "Inbox"}`;
+      props.onNotify(notice, "success");
+    } catch (error) {
+      if (disposed) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not move message.",
+        "error",
+      );
+    }
+  }
+
+  async function handleQuickDestroyMessage(item: MailSummary) {
+    try {
+      await destroyEmails([item.id]);
+      if (disposed) return;
+      setMessages((existing) => existing.filter((m) => m.id !== item.id));
+      if (selectedId() === item.id) closeMessage({ animate: false });
+      props.onNotify("Deleted permanently", "success");
+      refreshAfterMailChange();
+    } catch (error) {
+      if (disposed) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      props.onNotify(
+        error instanceof ApiError ? error.message : "Could not delete message.",
+        "error",
+      );
+    }
+  }
+
   function openSettings(tab: SettingsTab = "general") {
     setDrawerOpen(false);
     setSettingsTab(tab);
@@ -1095,6 +1201,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         onBatchMarkRead={handleBatchMarkRead}
         onBatchMove={handleBatchMove}
         onBatchDestroy={handleBatchDestroy}
+        onQuickMarkRead={handleQuickMarkRead}
+        onQuickMoveMessage={handleQuickMoveMessage}
+        onQuickDestroyMessage={handleQuickDestroyMessage}
         onSelectFolder={handleSelectFolder}
         onSelectAddress={handleSelectAddress}
         onSearchInput={handleSearchInput}
