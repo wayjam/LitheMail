@@ -1,0 +1,254 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. 0.1.0 or 0.1.1-rc.1)"
+        required: true
+        type: string
+      target:
+        description: "Branch or commit to release"
+        required: false
+        type: string
+      release_notes:
+        description: "Optional custom notes; otherwise git-cliff generates categorized notes"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  prepare_release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      commit: ${{ steps.tag.outputs.commit }}
+      create_tag: ${{ steps.tag.outputs.create_tag }}
+    steps:
+      - name: Check out release target
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.target || github.event.repository.default_branch) || github.sha }}
+          fetch-depth: 0
+
+      - name: Validate release tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_TARGET: ${{ inputs.target }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION="${INPUT_VERSION#v}"
+            if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "Invalid version: ${INPUT_VERSION}" >&2
+              exit 1
+            fi
+            TAG="v${VERSION}"
+
+            if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null 2>&1; then
+              echo "Release tag already exists; using its commit and skipping tag creation: ${TAG}"
+              git fetch --no-tags origin "refs/tags/${TAG}"
+              COMMIT="$(git rev-parse 'FETCH_HEAD^{commit}')"
+              if [[ -n "${INPUT_TARGET}" && "$(git rev-parse HEAD)" != "${COMMIT}" ]]; then
+                echo "Target does not match existing tag ${TAG}; choose the tagged commit or leave target blank." >&2
+                exit 1
+              fi
+              CREATE_TAG=false
+            else
+              COMMIT="$(git rev-parse HEAD)"
+              CREATE_TAG=true
+            fi
+          else
+            TAG="${REF_NAME}"
+            COMMIT="$(git rev-parse HEAD)"
+            CREATE_TAG=false
+          fi
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid release tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "commit=${COMMIT}" >> "$GITHUB_OUTPUT"
+          echo "create_tag=${CREATE_TAG}" >> "$GITHUB_OUTPUT"
+          if [[ "${TAG}" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push release tag
+        if: steps.tag.outputs.create_tag == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          COMMIT: ${{ steps.tag.outputs.commit }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" "${COMMIT}" -m "LitheMail ${TAG}"
+          git push origin "refs/tags/${TAG}"
+
+  build:
+    needs: prepare_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare_release.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify before packaging
+        run: |
+          pnpm lint
+          pnpm check
+          pnpm test:properties
+
+      - name: Build and package self-hosted bundle
+        shell: bash
+        run: |
+          TAG="${{ needs.prepare_release.outputs.tag }}"
+          pnpm build && pnpm build:node
+          mkdir -p release-artifacts
+          tar -czf "release-artifacts/lithemail-${TAG}-node.tar.gz" \
+            dist dist-server migrations package.json LICENSE README.md
+          (cd release-artifacts && sha256sum *.tar.gz > checksums.txt)
+
+      - name: Generate release notes with git-cliff
+        if: inputs.release_notes == ''
+        uses: orhun/git-cliff-action@v4
+        with:
+          config: cliff.toml
+          args: --current --strip header
+        env:
+          OUTPUT: release-artifacts/release-notes.md
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Append full changelog link
+        if: inputs.release_notes == ''
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ needs.prepare_release.outputs.commit }}
+          RELEASE_TAG: ${{ needs.prepare_release.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${RELEASE_COMMIT}^" 2>/dev/null || true)"
+          if [[ -n "${PREVIOUS_TAG}" ]]; then
+            CHANGELOG_URL="https://github.com/${REPOSITORY}/compare/${PREVIOUS_TAG}...${RELEASE_TAG}"
+          else
+            CHANGELOG_URL="https://github.com/${REPOSITORY}/commits/${RELEASE_TAG}"
+          fi
+          printf '\n\nFull Changelog: %s\n' "${CHANGELOG_URL}" >> release-artifacts/release-notes.md
+
+      - name: Use custom release notes
+        if: inputs.release_notes != ''
+        shell: bash
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          printf '%s\n' "${RELEASE_NOTES}" > release-artifacts/release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lithemail-release-files
+          path: release-artifacts/*
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare_release, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lithemail-release-files
+          path: release-artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare_release.outputs.tag }}
+          name: LitheMail ${{ needs.prepare_release.outputs.tag }}
+          prerelease: ${{ needs.prepare_release.outputs.prerelease }}
+          body_path: release-artifacts/release-notes.md
+          files: |
+            release-artifacts/*.tar.gz
+            release-artifacts/checksums.txt
+
+  publish_image:
+    needs: [prepare_release, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare_release.outputs.commit }}
+          persist-credentials: false
+
+      - name: Set image references
+        id: image
+        env:
+          OWNER: ${{ github.repository_owner }}
+          TAG: ${{ needs.prepare_release.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare_release.outputs.prerelease }}
+        run: |
+          BASE="ghcr.io/${OWNER,,}/lithemail"
+          if [[ "${PRERELEASE}" == "true" ]]; then
+            echo "tags=${BASE}:${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            printf "tags=%s:%s\n%s:latest\n" "${BASE}" "${TAG}" "${BASE}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and publish LitheMail image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.prepare_release.outputs.commit }}
+            org.opencontainers.image.version=${{ needs.prepare_release.outputs.tag }}
+            org.opencontainers.image.licenses=MIT
