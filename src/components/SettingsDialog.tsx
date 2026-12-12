@@ -54,6 +54,7 @@ import {
   updateNotificationChannel,
   updateRule,
 } from "../api";
+import { resolveAppUrl } from "../format";
 import { type ThemePreference, setThemePreference, themePreference } from "../theme";
 import type {
   AccountSummary,
@@ -99,6 +100,7 @@ import {
   IconShield,
   IconSlashCircle,
   IconTerminal,
+  IconUpload,
   IconWebhook,
   IconXCircle,
 } from "./Icons";
@@ -1047,7 +1049,7 @@ function JmapTokenSettings(props: {
   const [createdToken, setCreatedToken] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
 
-  const sessionUrl = () => `${window.location.origin}/.well-known/jmap`;
+  const sessionUrl = () => resolveAppUrl("/.well-known/jmap");
 
   async function loadTokens() {
     if (loading()) return;
@@ -1141,7 +1143,7 @@ function JmapTokenSettings(props: {
         <div class="settings-kv-row">
           <dt>MCP Server URL</dt>
           <dd class="mono">
-            <span>{`${window.location.origin}/mcp`}</span>
+            <span>{resolveAppUrl("/mcp")}</span>
           </dd>
         </div>
         <Show when={props.userEmail}>
@@ -1578,15 +1580,19 @@ function MailRulesSettings(props: { active: boolean; onNotify: SettingsDialogPro
 
 function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"] }) {
   const [importing, setImporting] = createSignal(false);
+  const [dragging, setDragging] = createSignal(false);
   const [folder, setFolder] = createSignal<"inbox" | "archive">("inbox");
+  let fileInputRef: HTMLInputElement | undefined;
 
-  async function handleFileChange(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const files = Array.from(input.files ?? []);
-    if (!files.length || importing()) return;
+  async function importFiles(files: File[]) {
+    const valid = files.filter(
+      (file) => file.name.toLowerCase().endsWith(".eml") || file.type === "message/rfc822",
+    );
+    const batch = (valid.length > 0 ? valid : files).slice(0, 20);
+    if (!batch.length || importing()) return;
     setImporting(true);
     try {
-      const res = await importEmlFiles(files, folder());
+      const res = await importEmlFiles(batch, folder());
       props.onNotify(`Imported ${res.imported} message${res.imported === 1 ? "" : "s"}`, "success");
     } catch (err) {
       props.onNotify(
@@ -1595,38 +1601,78 @@ function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"] }) {
       );
     } finally {
       setImporting(false);
-      input.value = "";
+      if (fileInputRef) fileInputRef.value = "";
     }
+  }
+
+  function handleFileChange(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    void importFiles(Array.from(input.files ?? []));
+  }
+
+  function handleDrop(event: DragEvent) {
+    event.preventDefault();
+    setDragging(false);
+    if (importing()) return;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    void importFiles(files);
   }
 
   return (
     <section class="sp-card" aria-labelledby="import-eml-heading">
-      <div class="sp-card-header">
+      <div class="sp-card-header sp-card-header-between">
         <div class="sp-card-head-text">
           <h3 id="import-eml-heading" class="sp-card-title">
             Import .eml Messages
           </h3>
           <p class="sp-card-subtitle">Upload up to 20 standard .eml files into your mailbox.</p>
         </div>
-      </div>
-      <div class="alias-input-row">
-        <select
-          class="alias-domain-select"
+        <SegmentedControl<"inbox" | "archive">
           value={folder()}
-          onChange={(e) => setFolder(e.currentTarget.value as "inbox" | "archive")}
           disabled={importing()}
+          aria-label="Import destination folder"
+          onValueChange={(next) => {
+            if (next) setFolder(next);
+          }}
         >
-          <option value="inbox">Import to Inbox</option>
-          <option value="archive">Import to Archive</option>
-        </select>
-        <input
-          type="file"
-          accept=".eml,message/rfc822"
-          multiple
-          disabled={importing()}
-          onChange={(e) => void handleFileChange(e)}
-        />
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="inbox">Inbox</SegmentedControlItem>
+          <SegmentedControlItem value="archive">Archive</SegmentedControlItem>
+        </SegmentedControl>
       </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        class="sr-only"
+        accept=".eml,message/rfc822"
+        multiple
+        disabled={importing()}
+        onChange={handleFileChange}
+      />
+      <button
+        type="button"
+        class={["eml-dropzone", { "is-dragging": dragging(), "is-busy": importing() }]}
+        disabled={importing()}
+        onClick={() => fileInputRef?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!importing()) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+      >
+        <span class="eml-dropzone-icon" aria-hidden="true">
+          <IconUpload />
+        </span>
+        <span class="eml-dropzone-copy">
+          <span class="eml-dropzone-title">
+            {importing()
+              ? `Importing into ${folder() === "archive" ? "Archive" : "Inbox"}…`
+              : "Drop .eml files here, or click to choose"}
+          </span>
+          <span class="eml-dropzone-hint">RFC 822 (.eml) · Up to 20 files per batch</span>
+        </span>
+      </button>
     </section>
   );
 }
@@ -1759,7 +1805,7 @@ function McpSettings(props: {
   onNotify: SettingsDialogProps["onNotify"];
 }) {
   const [clientKind, setClientKind] = createSignal<McpClientKind>("json");
-  const mcpUrl = () => `${window.location.origin}/mcp`;
+  const mcpUrl = () => resolveAppUrl("/mcp");
 
   const snippet = createMemo(() => {
     const url = mcpUrl();
@@ -1994,6 +2040,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
   const [newLocal, setNewLocal] = createSignal("");
   const [selectedDomain, setSelectedDomain] = createSignal("");
+  const [aliasDomainFilter, setAliasDomainFilter] = createSignal("all");
   const [aliasAction, setAliasAction] = createSignal<{
     address: string;
     kind: "create" | "default" | "enabled";
@@ -2095,6 +2142,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       setAliasError(null);
       setNewLocal("");
       setSelectedDomain("");
+      setAliasDomainFilter("all");
       setNotificationAddress("");
       setExpandedChannel(null);
     },
@@ -2233,6 +2281,25 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const enabledAliasesCount = createMemo(
     () => props.addresses.filter((item) => item.enabled).length,
   );
+
+  const aliasDomains = createMemo(() => {
+    const seen = new Set<string>();
+    for (const d of props.domains ?? (props.domain ? [props.domain] : [])) {
+      if (d) seen.add(d.toLowerCase());
+    }
+    for (const item of props.addresses) {
+      const at = item.address.lastIndexOf("@");
+      if (at > 0) seen.add(item.address.slice(at + 1).toLowerCase());
+    }
+    return [...seen];
+  });
+
+  const filteredAliases = createMemo(() => {
+    const filter = aliasDomainFilter();
+    if (filter === "all") return props.addresses;
+    const suffix = `@${filter.toLowerCase()}`;
+    return props.addresses.filter((item) => item.address.toLowerCase().endsWith(suffix));
+  });
 
   const filteredDeliveries = createMemo(() => {
     const filter = deliveryFilter();
@@ -2960,116 +3027,159 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       </div>
                     </div>
 
+                    <Show when={aliasDomains().length > 1}>
+                      <div
+                        class="deliveries-filter-row"
+                        role="group"
+                        aria-label="Filter aliases by domain"
+                      >
+                        <button
+                          type="button"
+                          class={[
+                            "deliveries-filter-pill",
+                            { "is-active": aliasDomainFilter() === "all" },
+                          ]}
+                          onClick={() => setAliasDomainFilter("all")}
+                        >
+                          All domains
+                        </button>
+                        <For each={aliasDomains()}>
+                          {(d) => (
+                            <button
+                              type="button"
+                              class={[
+                                "deliveries-filter-pill",
+                                { "is-active": aliasDomainFilter() === d },
+                              ]}
+                              onClick={() => setAliasDomainFilter(d)}
+                            >
+                              @{d}
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
                     <ul class="settings-alias-list">
                       <For
-                        each={props.addresses}
+                        each={filteredAliases()}
                         fallback={
                           <li class="settings-alias-row">
-                            No aliases yet. Create your first alias above.
+                            {aliasDomainFilter() === "all"
+                              ? "No aliases yet. Create your first alias above."
+                              : `No aliases configured for @${aliasDomainFilter()}.`}
                           </li>
                         }
                       >
-                        {(item) => (
-                          <li class={["settings-alias-row", { "is-disabled": !item.enabled }]}>
-                            <div class="settings-alias-info">
-                              <span class="settings-alias-address" title={item.address}>
-                                {item.address}
-                              </span>
-                              <Show when={item.kind === "temp"}>
-                                <span class="alias-badge alias-badge-temp">
-                                  {item.purgedAt ? "Purged" : "Temp"}
+                        {(item) => {
+                          const at = item.address.lastIndexOf("@");
+                          const localPart = at > 0 ? item.address.slice(0, at) : item.address;
+                          const domainPart = at > 0 ? item.address.slice(at) : "";
+                          return (
+                            <li class={["settings-alias-row", { "is-disabled": !item.enabled }]}>
+                              <div class="settings-alias-info">
+                                <span class="settings-alias-address" title={item.address}>
+                                  <span class="settings-alias-local">{localPart}</span>
+                                  <Show when={domainPart}>
+                                    <span class="settings-alias-domain">{domainPart}</span>
+                                  </Show>
                                 </span>
-                              </Show>
-                              <Show when={item.autoPurge && !item.purgedAt}>
-                                <span class="status-badge status-badge-muted">Auto-purge</span>
-                              </Show>
-                              <Show when={item.kind === "auto"}>
-                                <span class="alias-badge alias-badge-auto">Auto</span>
-                              </Show>
-                              <Show when={item.note}>
-                                <span class="status-badge status-badge-muted">{item.note}</span>
-                              </Show>
-                              <Show when={item.enabled && item.isDefault}>
-                                <span class="alias-badge">Default</span>
-                              </Show>
-                              <Show when={!item.enabled}>
-                                <span class="status-badge status-badge-muted">Disabled</span>
-                              </Show>
-                            </div>
-                            <div class="settings-row-actions">
-                              <Show when={item.kind === "temp" && !item.purgedAt}>
+                                <Show when={item.kind === "temp"}>
+                                  <span class="alias-badge alias-badge-temp">
+                                    {item.purgedAt ? "Purged" : "Temp"}
+                                  </span>
+                                </Show>
+                                <Show when={item.autoPurge && !item.purgedAt}>
+                                  <span class="status-badge status-badge-muted">Auto-purge</span>
+                                </Show>
+                                <Show when={item.kind === "auto"}>
+                                  <span class="alias-badge alias-badge-auto">Auto</span>
+                                </Show>
+                                <Show when={item.note}>
+                                  <span class="status-badge status-badge-muted">{item.note}</span>
+                                </Show>
+                                <Show when={item.enabled && item.isDefault}>
+                                  <span class="alias-badge">Default</span>
+                                </Show>
+                                <Show when={!item.enabled}>
+                                  <span class="status-badge status-badge-muted">Disabled</span>
+                                </Show>
+                              </div>
+                              <div class="settings-row-actions">
+                                <Show when={item.kind === "temp" && !item.purgedAt}>
+                                  <Button
+                                    type="button"
+                                    class="nc-btn-sm"
+                                    disabled={Boolean(aliasAction())}
+                                    onClick={() => {
+                                      void (async () => {
+                                        try {
+                                          await updateAddressMeta(item.address, {
+                                            autoPurge: !item.autoPurge,
+                                          });
+                                          await props.onAddressesChanged();
+                                          props.onNotify(
+                                            !item.autoPurge
+                                              ? `Auto-purge enabled for ${item.address}`
+                                              : `Auto-purge disabled for ${item.address}`,
+                                            "success",
+                                          );
+                                        } catch (err) {
+                                          props.onNotify(
+                                            err instanceof ApiError
+                                              ? err.message
+                                              : "Could not update alias cleanup setting.",
+                                            "error",
+                                          );
+                                        }
+                                      })();
+                                    }}
+                                  >
+                                    {item.autoPurge ? "Keep mail" : "Auto-purge"}
+                                  </Button>
+                                </Show>
                                 <Button
                                   type="button"
                                   class="nc-btn-sm"
-                                  disabled={Boolean(aliasAction())}
                                   onClick={() => {
-                                    void (async () => {
-                                      try {
-                                        await updateAddressMeta(item.address, {
-                                          autoPurge: !item.autoPurge,
-                                        });
-                                        await props.onAddressesChanged();
-                                        props.onNotify(
-                                          !item.autoPurge
-                                            ? `Auto-purge enabled for ${item.address}`
-                                            : `Auto-purge disabled for ${item.address}`,
-                                          "success",
-                                        );
-                                      } catch (err) {
-                                        props.onNotify(
-                                          err instanceof ApiError
-                                            ? err.message
-                                            : "Could not update alias cleanup setting.",
-                                          "error",
-                                        );
-                                      }
-                                    })();
+                                    setNotificationAddress(item.address);
+                                    setActiveTab("channels");
                                   }}
                                 >
-                                  {item.autoPurge ? "Keep mail" : "Auto-purge"}
+                                  Notifications
                                 </Button>
-                              </Show>
-                              <Button
-                                type="button"
-                                class="nc-btn-sm"
-                                onClick={() => {
-                                  setNotificationAddress(item.address);
-                                  setActiveTab("channels");
-                                }}
-                              >
-                                Notifications
-                              </Button>
-                              <Show when={item.enabled && !item.isDefault}>
+                                <Show when={item.enabled && !item.isDefault}>
+                                  <Button
+                                    type="button"
+                                    class="nc-btn-sm"
+                                    disabled={Boolean(aliasAction())}
+                                    aria-label={`Make ${item.address} the default alias`}
+                                    onClick={() => handleSetDefault(item)}
+                                  >
+                                    {aliasAction()?.kind === "default" &&
+                                    aliasAction()?.address === item.address
+                                      ? "Updating…"
+                                      : "Make default"}
+                                  </Button>
+                                </Show>
                                 <Button
                                   type="button"
                                   class="nc-btn-sm"
                                   disabled={Boolean(aliasAction())}
-                                  aria-label={`Make ${item.address} the default alias`}
-                                  onClick={() => handleSetDefault(item)}
+                                  aria-label={`${item.enabled ? "Disable" : "Enable"} ${item.address}`}
+                                  onClick={() => handleSetAliasEnabled(item)}
                                 >
-                                  {aliasAction()?.kind === "default" &&
+                                  {aliasAction()?.kind === "enabled" &&
                                   aliasAction()?.address === item.address
                                     ? "Updating…"
-                                    : "Make default"}
+                                    : item.enabled
+                                      ? "Disable"
+                                      : "Enable"}
                                 </Button>
-                              </Show>
-                              <Button
-                                type="button"
-                                class="nc-btn-sm"
-                                disabled={Boolean(aliasAction())}
-                                aria-label={`${item.enabled ? "Disable" : "Enable"} ${item.address}`}
-                                onClick={() => handleSetAliasEnabled(item)}
-                              >
-                                {aliasAction()?.kind === "enabled" &&
-                                aliasAction()?.address === item.address
-                                  ? "Updating…"
-                                  : item.enabled
-                                    ? "Disable"
-                                    : "Enable"}
-                              </Button>
-                            </div>
-                          </li>
-                        )}
+                              </div>
+                            </li>
+                          );
+                        }}
                       </For>
                     </ul>
                   </section>

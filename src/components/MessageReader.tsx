@@ -335,63 +335,76 @@ export function MessageReader(props: MessageReaderProps) {
                       <h2 class="reader-subject">{msg().subject || "(No subject)"}</h2>
 
                       <div class="reader-meta-block">
-                        <div class="reader-meta-primary">
-                          <div class="reader-sender-line">
-                            <span class="reader-sender-name">
-                              {displayCorrespondent(primaryParty())}
-                            </span>
-                            <Show when={extractEmailAddress(primaryParty())}>
-                              <span class="reader-sender-address">
-                                &lt;{extractEmailAddress(primaryParty())}&gt;
-                              </span>
-                            </Show>
-                          </div>
-                          <time
-                            class="reader-sender-date"
-                            datetime={msg().date}
-                            title={formatFullDate(msg().date)}
-                          >
-                            {formatListDate(msg().date)}
-                          </time>
-                        </div>
-
-                        <div class="reader-meta-secondary">
-                          <div class="reader-to-group">
-                            <span class="reader-to">To: {msg().to || "—"}</span>
-                            <Show when={msg().cc}>
-                              <span class="reader-to">Cc: {msg().cc}</span>
-                            </Show>
-                            <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
-                            <Show when={msg().listUnsubscribe}>
-                              {(unsub) => (
-                                <a
-                                  class="reader-chip"
-                                  href={unsub()}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  Unsubscribe
-                                </a>
-                              )}
-                            </Show>
-                          </div>
-                          <Show when={hasText() && hasHtml()}>
-                            <div class="reader-view-tools">
-                              <SegmentedControl
-                                aria-label="Message body format"
-                                value={bodyMode()}
-                                onValueChange={(next) => {
-                                  if (next === "plain" || next === "html") {
-                                    setFormatOverride({ id: msg().id, mode: next });
+                        <div class="reader-meta-row">
+                          <span class="reader-avatar" aria-hidden="true">
+                            {(displayCorrespondent(primaryParty()).trim()[0] || "?").toUpperCase()}
+                          </span>
+                          <div class="reader-meta-content">
+                            <div class="reader-meta-primary">
+                              <div class="reader-sender-line">
+                                <span class="reader-sender-name">
+                                  {displayCorrespondent(primaryParty())}
+                                </span>
+                                <Show
+                                  when={
+                                    extractEmailAddress(primaryParty()) &&
+                                    displayCorrespondent(primaryParty()).toLowerCase() !==
+                                      extractEmailAddress(primaryParty()).toLowerCase()
                                   }
-                                }}
+                                >
+                                  <span class="reader-sender-address">
+                                    &lt;{extractEmailAddress(primaryParty())}&gt;
+                                  </span>
+                                </Show>
+                              </div>
+                              <time
+                                class="reader-sender-date"
+                                datetime={msg().date}
+                                title={formatFullDate(msg().date)}
                               >
-                                <SegmentedControlIndicator />
-                                <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
-                                <SegmentedControlItem value="html">HTML</SegmentedControlItem>
-                              </SegmentedControl>
+                                {formatListDate(msg().date)}
+                              </time>
                             </div>
-                          </Show>
+
+                            <div class="reader-meta-secondary">
+                              <div class="reader-to-group">
+                                <span class="reader-to">To: {msg().to || "—"}</span>
+                                <Show when={msg().cc}>
+                                  <span class="reader-to">Cc: {msg().cc}</span>
+                                </Show>
+                                <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
+                                <Show when={msg().listUnsubscribe}>
+                                  {(unsub) => (
+                                    <a
+                                      class="reader-chip"
+                                      href={unsub()}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                    >
+                                      Unsubscribe
+                                    </a>
+                                  )}
+                                </Show>
+                              </div>
+                              <Show when={hasText() && hasHtml()}>
+                                <div class="reader-view-tools">
+                                  <SegmentedControl
+                                    aria-label="Message body format"
+                                    value={bodyMode()}
+                                    onValueChange={(next) => {
+                                      if (next === "plain" || next === "html") {
+                                        setFormatOverride({ id: msg().id, mode: next });
+                                      }
+                                    }}
+                                  >
+                                    <SegmentedControlIndicator />
+                                    <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
+                                    <SegmentedControlItem value="html">HTML</SegmentedControlItem>
+                                  </SegmentedControl>
+                                </div>
+                              </Show>
+                            </div>
+                          </div>
                         </div>
                       </div>
 

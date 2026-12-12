@@ -4,13 +4,11 @@ import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input";
 import { For, Show, createSignal } from "solid-js";
 import { displayCorrespondent, formatListDate } from "../format";
 import type { AddressItem, Folder, MailMove, MailSummary } from "../types";
-import { findVerificationCode } from "../verification-code";
 import {
   IconCheck,
   IconChevronDown,
   IconClose,
   IconCompose,
-  IconCopy,
   IconMenu,
   IconRefresh,
   IconSearch,
@@ -212,39 +210,25 @@ export function MessageList(props: MessageListProps) {
       </header>
 
       <Show when={hasChecked()}>
-        <div
-          class="batch-action-bar"
-          style={{
-            display: "flex",
-            "align-items": "center",
-            "justify-content": "space-between",
-            padding: "6px 14px",
-            "border-bottom": "1px solid var(--border-subtle)",
-            "font-size": "12px",
-            gap: "8px",
-            "flex-wrap": "wrap",
-          }}
-        >
-          <div style={{ display: "flex", "align-items": "center", gap: "8px" }}>
-            <button type="button" class="nc-btn-sm" onClick={() => props.onToggleSelectAll()}>
+        <div class="batch-action-bar">
+          <div class="batch-action-group">
+            <button type="button" class="batch-pill-btn" onClick={() => props.onToggleSelectAll()}>
               {props.checkedIds.size === props.messages.length ? "None" : "All"}
             </button>
-            <span>{props.checkedIds.size} selected</span>
+            <span class="batch-action-count">{props.checkedIds.size} selected</span>
           </div>
-          <div
-            style={{ display: "flex", "align-items": "center", gap: "6px", "flex-wrap": "wrap" }}
-          >
+          <div class="batch-action-group">
             <Show when={props.folder === "inbox"}>
               <button
                 type="button"
-                class="nc-btn-sm"
+                class="batch-pill-btn"
                 onClick={() => void props.onBatchMarkRead(true)}
               >
                 Read
               </button>
               <button
                 type="button"
-                class="nc-btn-sm"
+                class="batch-pill-btn"
                 onClick={() => void props.onBatchMarkRead(false)}
               >
                 Unread
@@ -253,7 +237,7 @@ export function MessageList(props: MessageListProps) {
             <Show when={props.folder !== "archive" && props.folder !== "drafts"}>
               <button
                 type="button"
-                class="nc-btn-sm"
+                class="batch-pill-btn"
                 onClick={() => void props.onBatchMove("archive")}
               >
                 Archive
@@ -262,20 +246,24 @@ export function MessageList(props: MessageListProps) {
             <Show
               when={props.folder !== "trash" && props.folder !== "drafts"}
               fallback={
-                <button type="button" class="nc-btn-sm" onClick={() => void props.onBatchDestroy()}>
+                <button
+                  type="button"
+                  class="batch-pill-btn batch-pill-danger"
+                  onClick={() => void props.onBatchDestroy()}
+                >
                   Delete
                 </button>
               }
             >
               <button
                 type="button"
-                class="nc-btn-sm"
+                class="batch-pill-btn"
                 onClick={() => void props.onBatchMove("trash")}
               >
                 Trash
               </button>
             </Show>
-            <button type="button" class="nc-btn-sm" onClick={() => props.onClearChecked()}>
+            <button type="button" class="batch-pill-btn" onClick={() => props.onClearChecked()}>
               Cancel
             </button>
           </div>
@@ -399,23 +387,25 @@ export function MessageList(props: MessageListProps) {
               </div>
             }
           >
-            <ul class="message-list">
+            <ul class={["message-list", { "has-selection": hasChecked() }]}>
               <For each={props.messages}>
                 {(item) => {
-                  const otp = () => findVerificationCode(item.subject, item.preview, null);
+                  const isChecked = () => props.checkedIds.has(item.id);
+                  const isSelected = () => props.selectedId === item.id;
                   return (
-                    <li class="message-row-wrap" style={{ position: "relative" }}>
-                      <div
-                        style={{
-                          position: "absolute",
-                          left: "10px",
-                          top: "14px",
-                          "z-index": "2",
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                    <li
+                      data-mail-id={item.id}
+                      class={[
+                        "message-row-wrap",
+                        {
+                          "is-checked": isChecked(),
+                          "is-selected": isSelected(),
+                        },
+                      ]}
+                    >
+                      <div class="message-check-slot" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
-                          checked={props.checkedIds.has(item.id)}
+                          checked={isChecked()}
                           onCheckedChange={() => props.onToggleChecked(item.id)}
                           aria-label={`Select ${item.subject || "message"}`}
                         >
@@ -433,7 +423,6 @@ export function MessageList(props: MessageListProps) {
                             selected: props.selectedId === item.id,
                           },
                         ]}
-                        style={{ "padding-left": "34px" }}
                         aria-current={props.selectedId === item.id ? "true" : undefined}
                         onClick={() => props.onSelectMessage(item.id)}
                       >
@@ -457,27 +446,6 @@ export function MessageList(props: MessageListProps) {
                           </span>
                         </span>
                       </button>
-                      <Show when={otp()}>
-                        {(code) => (
-                          <button
-                            type="button"
-                            class="list-otp-pill"
-                            title={`Copy verification code ${code()}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void navigator.clipboard.writeText(code()).then(
-                                () => props.onNotify?.(`Copied code ${code()}`, "success"),
-                                () => props.onNotify?.("Could not copy code.", "error"),
-                              );
-                            }}
-                          >
-                            <IconCopy />
-                            <span>
-                              Code: <code>{code()}</code>
-                            </span>
-                          </button>
-                        )}
-                      </Show>
                     </li>
                   );
                 }}

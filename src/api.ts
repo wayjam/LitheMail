@@ -2,6 +2,7 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
+import { withBasePath } from "./format";
 import type {
   AccountSummary,
   AddressItem,
@@ -79,7 +80,7 @@ async function requestJson<T>(
 
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(withBasePath(path), {
       credentials: "same-origin",
       ...init,
       headers,
@@ -633,12 +634,16 @@ export async function destroyEmails(ids: readonly string[]): Promise<void> {
 
 export function attachmentUrl(mailId: string, attachmentId: string): string {
   const accountId = cachedJmapAccountId ?? "1";
-  return `/jmap/download/${encodeURIComponent(accountId)}/${encodeURIComponent(`att:${mailId}:${attachmentId}`)}/file`;
+  return withBasePath(
+    `/jmap/download/${encodeURIComponent(accountId)}/${encodeURIComponent(`att:${mailId}:${attachmentId}`)}/file`,
+  );
 }
 
 export function rawMailUrl(mailId: string): string {
   const accountId = cachedJmapAccountId ?? "1";
-  return `/jmap/download/${encodeURIComponent(accountId)}/${encodeURIComponent(`raw:${mailId}`)}/message.eml`;
+  return withBasePath(
+    `/jmap/download/${encodeURIComponent(accountId)}/${encodeURIComponent(`raw:${mailId}`)}/message.eml`,
+  );
 }
 
 function parseEmailObjects(raw: string | undefined): Array<{ email: string }> {

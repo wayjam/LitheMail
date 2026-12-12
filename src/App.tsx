@@ -51,6 +51,7 @@ import {
   buildReplySubject,
   extractEmailAddress,
   readDeepLinkMailId,
+  withBasePath,
 } from "./format";
 import type {
   AddressItem,
@@ -63,6 +64,7 @@ import type {
   MailSummary,
   SettingsTab,
 } from "./types";
+import { transitionMailClose, transitionMailOpen } from "./view-transition";
 
 const SEARCH_DEBOUNCE_MS = 250;
 const BACKGROUND_REFRESH_MS = 30_000;
@@ -228,7 +230,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     if (disposed || realtimeSocket || realtimeEventSource) return;
 
     if (transport === "sse") {
-      const es = new EventSource("/api/realtime/events");
+      const es = new EventSource(withBasePath("/api/realtime/events"));
       realtimeEventSource = es;
 
       es.onopen = () => {
@@ -255,8 +257,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       return;
     }
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(`${protocol}//${window.location.host}/api/realtime`);
+    const wsUrl = new URL(withBasePath("/api/realtime"), window.location.href);
+    wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(wsUrl.toString());
     realtimeSocket = socket;
 
     socket.onopen = () => {
@@ -470,11 +473,18 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
-  async function openMessage(id: string, options: { syncUrl?: boolean } = {}) {
+  async function openMessage(id: string, options: { syncUrl?: boolean; animate?: boolean } = {}) {
     const seq = ++detailRequestSeq;
-    setSelectedId(id);
-    setReaderLoading(true);
-    setReaderError(null);
+    const applyOpen = () => {
+      setSelectedId(id);
+      setReaderLoading(true);
+      setReaderError(null);
+    };
+    if (options.animate !== false) {
+      transitionMailOpen(id, applyOpen);
+    } else {
+      applyOpen();
+    }
 
     if (options.syncUrl !== false) {
       const nextUrl = buildMailUrl(id);
@@ -522,12 +532,20 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
-  function closeMessage(options: { syncUrl?: boolean } = {}) {
+  function closeMessage(options: { syncUrl?: boolean; animate?: boolean } = {}) {
+    const closingId = selectedId();
     detailRequestSeq += 1;
-    setSelectedId(null);
-    setActiveMessage(null);
-    setReaderError(null);
-    setReaderLoading(false);
+    const applyClose = () => {
+      setSelectedId(null);
+      setActiveMessage(null);
+      setReaderError(null);
+      setReaderLoading(false);
+    };
+    if (options.animate !== false && closingId) {
+      transitionMailClose(closingId, applyClose);
+    } else {
+      applyClose();
+    }
     if (options.syncUrl !== false) {
       window.history.replaceState({}, "", buildMailUrl(null));
     }
@@ -541,7 +559,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       return;
     }
     setFolder(nextFolder);
-    closeMessage();
+    closeMessage({ animate: false });
     void loadMessages({ folder: nextFolder });
   }
 
@@ -549,7 +567,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     setDrawerOpen(false);
     if (nextAddress === selectedAddress()) return;
     setSelectedAddress(nextAddress);
-    closeMessage();
+    closeMessage({ animate: false });
     void loadMessages({ address: nextAddress });
   }
 
@@ -840,12 +858,13 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   }
 
   async function handleCreateTempAddress(options: {
+    domain?: string;
     note?: string;
     ttlMinutes?: number | null;
     autoPurge?: boolean;
   }) {
     try {
-      const created = await createAddress("", domain() || undefined, {
+      const created = await createAddress("", options.domain || domain() || undefined, {
         kind: "temp",
         note: options.note,
         ttlMinutes: options.ttlMinutes,
@@ -897,7 +916,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     const deepLinkId = props.initialMailId ?? readDeepLinkMailId(window.location.search);
     if (deepLinkId) {
       props.onConsumeInitialMailId();
-      void openMessage(deepLinkId, { syncUrl: false });
+      void openMessage(deepLinkId, { syncUrl: false, animate: false });
     }
 
     const onPopState = () => {
