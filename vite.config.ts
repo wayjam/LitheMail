@@ -24,6 +24,7 @@ function demoModeAliasPlugin(isDemo: boolean): Plugin | null {
 }
 
 export default defineConfig(({ mode }) => ({
+  base: process.env.VITE_BASE || (mode === "demo" ? "./" : "/"),
   plugins: [demoModeAliasPlugin(mode === "demo"), solid()].filter(Boolean),
   server: {
     host: "localhost",
