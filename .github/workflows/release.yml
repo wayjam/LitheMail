@@ -211,11 +211,14 @@ jobs:
           PRERELEASE: ${{ needs.prepare_release.outputs.prerelease }}
         run: |
           BASE="ghcr.io/${OWNER,,}/lithemail"
-          if [[ "${PRERELEASE}" == "true" ]]; then
-            echo "tags=${BASE}:${TAG}" >> "$GITHUB_OUTPUT"
-          else
-            printf "tags=%s:%s\n%s:latest\n" "${BASE}" "${TAG}" "${BASE}" >> "$GITHUB_OUTPUT"
-          fi
+          {
+            echo "tags<<EOF"
+            echo "${BASE}:${TAG}"
+            if [[ "${PRERELEASE}" != "true" ]]; then
+              echo "${BASE}:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v3
 
