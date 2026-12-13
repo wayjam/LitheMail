@@ -105,7 +105,7 @@ pnpm dev
 
 ### Mode A: Pure Cloudflare Workers (Zero-Ops)
 
-[[https://deploy.workers.cloudflare.com/button]](https://deploy.workers.cloudflare.com/?url=https://github.com/wayjam/LitheMail)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/wayjam/LitheMail)
 
 Clicking **Deploy to Cloudflare** automatically forks the repository, provisions D1 (`DB`) and R2 (`MAIL`), and prompts for the bindings defined in `package.json`. Generate `ADMIN_PASSWORD_HASH` locally with Node.js:
 
@@ -189,7 +189,7 @@ VITE_BASE=/mail/ pnpm build:demo
 
 ```nginx
 location /mail/ {
-  proxy_pass [http://127.0.0.1:8787/](http://127.0.0.1:8787/);
+  proxy_pass http://127.0.0.1:8787/;
   proxy_http_version 1.1;
   proxy_set_header Upgrade $http_upgrade;
   proxy_set_header Connection "upgrade";
