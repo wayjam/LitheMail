@@ -144,32 +144,15 @@ jobs:
             dist dist-server migrations package.json LICENSE README.md
           (cd release-artifacts && sha256sum *.tar.gz > checksums.txt)
 
-      - name: Generate release notes with git-cliff
-        if: inputs.release_notes == ''
-        uses: orhun/git-cliff-action@v4
-        with:
-          config: cliff.toml
-          args: --current --strip header
-        env:
-          OUTPUT: release-artifacts/release-notes.md
-          GITHUB_REPO: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Append full changelog link
+      - name: Generate release notes
         if: inputs.release_notes == ''
         shell: bash
         env:
           RELEASE_COMMIT: ${{ needs.prepare_release.outputs.commit }}
           RELEASE_TAG: ${{ needs.prepare_release.outputs.tag }}
           REPOSITORY: ${{ github.repository }}
-        run: |
-          PREVIOUS_TAG="$(git describe --tags --abbrev=0 "${RELEASE_COMMIT}^" 2>/dev/null || true)"
-          if [[ -n "${PREVIOUS_TAG}" ]]; then
-            CHANGELOG_URL="https://github.com/${REPOSITORY}/compare/${PREVIOUS_TAG}...${RELEASE_TAG}"
-          else
-            CHANGELOG_URL="https://github.com/${REPOSITORY}/commits/${RELEASE_TAG}"
-          fi
-          printf '\n\nFull Changelog: %s\n' "${CHANGELOG_URL}" >> release-artifacts/release-notes.md
+          OUTPUT: release-artifacts/release-notes.md
+        run: node scripts/generate-release-notes.mjs
 
       - name: Use custom release notes
         if: inputs.release_notes != ''
