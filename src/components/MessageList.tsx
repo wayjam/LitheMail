@@ -1,7 +1,7 @@
 import { Button } from "@ui-sdk/solid/button";
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input";
-import { For, Show, createSignal, onSettled } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { displayCorrespondent, extractEmailAddress, formatListDate } from "../format";
 import type { AddressItem, Folder, MailMove, MailSummary } from "../types";
 import {
@@ -21,6 +21,8 @@ import {
 } from "./Icons";
 
 const LONG_PRESS_MS = 450;
+const SKELETON_ROWS = [0, 1, 2, 3, 4, 5] as const;
+const LOAD_MORE_SKELETON_ROWS = [0, 1] as const;
 
 export interface MessageListProps {
   folder: Folder;
@@ -92,10 +94,26 @@ export function MessageList(props: MessageListProps) {
     x: number;
     y: number;
   } | null>(null);
+  const [scrollEl, setScrollEl] = createSignal<HTMLDivElement | null>(null);
+  const [sentinelEl, setSentinelEl] = createSignal<HTMLDivElement | null>(null);
+  const [listEntering, setListEntering] = createSignal(false);
+  const [appendedOrder, setAppendedOrder] = createSignal<ReadonlyMap<string, number>>(new Map());
+
+  const viewKey = createMemo(
+    () =>
+      `${props.folder}|${props.selectedAddress}|${props.activeSearch}|${props.unreadOnly ? "1" : "0"}`,
+  );
 
   let longPressTimer: number | undefined;
   let longPressStart: { x: number; y: number } | null = null;
   let suppressNextClick = false;
+  let prevViewKey = "";
+  let pendingViewEnter = false;
+  let enterTimer: number | undefined;
+  let appendTimer: number | undefined;
+  let knownIds = new Set<string>();
+  let wasLoading = true;
+  let wasLoadingMore = false;
 
   function clearLongPress() {
     if (longPressTimer !== undefined) {
@@ -104,6 +122,103 @@ export function MessageList(props: MessageListProps) {
     }
     longPressStart = null;
   }
+
+  function triggerListEnter() {
+    if (enterTimer !== undefined) {
+      window.clearTimeout(enterTimer);
+      enterTimer = undefined;
+    }
+    setListEntering(false);
+    window.requestAnimationFrame(() => {
+      setListEntering(true);
+      enterTimer = window.setTimeout(() => {
+        enterTimer = undefined;
+        setListEntering(false);
+      }, 260);
+    });
+  }
+
+  createEffect(
+    () => ({
+      key: viewKey(),
+      loading: props.loading,
+      loadingMore: props.loadingMore,
+      ids: props.messages.map((item) => item.id),
+    }),
+    ({ key, loading, loadingMore, ids }) => {
+      if (key !== prevViewKey) {
+        if (prevViewKey !== "") {
+          pendingViewEnter = true;
+          if (appendTimer !== undefined) {
+            window.clearTimeout(appendTimer);
+            appendTimer = undefined;
+          }
+          setAppendedOrder(new Map());
+        }
+        prevViewKey = key;
+        if (!loading) {
+          const el = scrollEl();
+          if (el && pendingViewEnter) el.scrollTop = 0;
+          if (pendingViewEnter) {
+            triggerListEnter();
+            pendingViewEnter = false;
+          }
+          knownIds = new Set(ids);
+        }
+      } else if (wasLoading && !loading) {
+        const el = scrollEl();
+        if (el && pendingViewEnter) el.scrollTop = 0;
+        triggerListEnter();
+        pendingViewEnter = false;
+        knownIds = new Set(ids);
+      } else if (!loading) {
+        if (wasLoadingMore && !loadingMore) {
+          const added = ids.filter((id) => !knownIds.has(id));
+          if (added.length > 0) {
+            const nextOrder = new Map<string, number>();
+            added.forEach((id, idx) => {
+              nextOrder.set(id, idx);
+            });
+            setAppendedOrder(nextOrder);
+            if (appendTimer !== undefined) window.clearTimeout(appendTimer);
+            appendTimer = window.setTimeout(() => {
+              appendTimer = undefined;
+              setAppendedOrder(new Map());
+            }, 520);
+          }
+        }
+        knownIds = new Set(ids);
+      }
+
+      wasLoading = loading;
+      wasLoadingMore = loadingMore;
+    },
+  );
+
+  createEffect(
+    () => ({
+      root: scrollEl(),
+      sentinel: sentinelEl(),
+      enabled: props.hasMore && !props.loadingMore && !props.loading && !props.error,
+    }),
+    ({ root, sentinel, enabled }) => {
+      if (!enabled || !root || !sentinel || typeof IntersectionObserver === "undefined") return;
+      let triggered = false;
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (triggered) return;
+          if (entries.some((entry) => entry.isIntersecting)) {
+            triggered = true;
+            observer.disconnect();
+            void props.onLoadMore();
+          }
+        },
+        { root, rootMargin: "180px 0px", threshold: 0 },
+      );
+      observer.observe(sentinel);
+      return () => observer.disconnect();
+    },
+  );
 
   function openMenuAt(item: MailSummary, clientX: number, clientY: number) {
     const menuWidth = 216;
@@ -169,6 +284,8 @@ export function MessageList(props: MessageListProps) {
     window.addEventListener("resize", onResize);
     return () => {
       clearLongPress();
+      if (enterTimer !== undefined) window.clearTimeout(enterTimer);
+      if (appendTimer !== undefined) window.clearTimeout(appendTimer);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("resize", onResize);
     };
@@ -181,6 +298,7 @@ export function MessageList(props: MessageListProps) {
       : displayCorrespondent(item.from);
 
   const hasChecked = () => props.checkedIds.size > 0;
+  const isSwitching = () => props.loading && props.messages.length > 0;
 
   return (
     <section class="list-pane" aria-label={`${heading()} messages`}>
@@ -428,163 +546,243 @@ export function MessageList(props: MessageListProps) {
         )}
       </Show>
 
-      <div
-        class="list-scroll"
-        role="region"
-        aria-label="Message list"
-        onScroll={() => {
-          if (contextMenu()) setContextMenu(null);
-        }}
-      >
-        <Show
-          when={!props.loading || props.messages.length > 0}
-          fallback={
-            <div class="pane-status" role="status" aria-live="polite">
-              Loading messages…
-            </div>
-          }
+      <div class="list-scroll-shell">
+        <Show when={props.loading || props.refreshing}>
+          <div class="list-loading-bar" role="status" aria-live="polite">
+            <span class="sr-only">Loading messages…</span>
+          </div>
+        </Show>
+
+        <div
+          ref={(el) => setScrollEl(el)}
+          class="list-scroll"
+          role="region"
+          aria-label="Message list"
+          aria-busy={props.loading || props.loadingMore ? "true" : undefined}
+          onScroll={() => {
+            if (contextMenu()) setContextMenu(null);
+          }}
         >
           <Show
-            when={props.messages.length > 0}
+            when={!props.loading || props.messages.length > 0}
             fallback={
-              <div class="pane-empty">
-                <Show
-                  when={props.unreadOnly}
-                  fallback={
-                    <Show
-                      when={props.activeSearch}
-                      fallback={
-                        <>
-                          <p class="pane-empty-title">No messages in {heading().toLowerCase()}</p>
-                          <p class="pane-empty-copy">
-                            {props.selectedAddress
-                              ? `No ${heading().toLowerCase()} messages match ${props.selectedAddress}.`
-                              : FOLDER_META[props.folder].emptyCopy}
-                          </p>
-                        </>
-                      }
-                    >
-                      {(query) => (
-                        <>
-                          <p class="pane-empty-title">No matching messages</p>
-                          <p class="pane-empty-copy">
-                            No {heading().toLowerCase()} messages match “{query()}”.
-                          </p>
-                          <div class="pane-empty-actions">
-                            <Button type="button" onClick={() => props.onClearSearch()}>
-                              Clear search
-                            </Button>
-                          </div>
-                        </>
-                      )}
-                    </Show>
-                  }
-                >
-                  <p class="pane-empty-title">
-                    {props.activeSearch ? "No matching unread messages" : "No unread messages"}
-                  </p>
-                  <div class="pane-empty-actions">
-                    <Button type="button" onClick={props.onToggleUnread}>
-                      Clear unread filter
-                    </Button>
-                  </div>
-                </Show>
-              </div>
+              <ul
+                class="message-skeleton-list"
+                role="status"
+                aria-live="polite"
+                aria-label="Loading messages"
+              >
+                <span class="sr-only">Loading messages…</span>
+                <For each={SKELETON_ROWS}>
+                  {() => (
+                    <li class="message-skeleton-row" aria-hidden="true">
+                      <span class="skeleton-dot" />
+                      <span class="skeleton-main">
+                        <span class="skeleton-top">
+                          <span class="skeleton-bar skeleton-sender" />
+                          <span class="skeleton-bar skeleton-date" />
+                        </span>
+                        <span class="skeleton-bar skeleton-subject" />
+                        <span class="skeleton-bar skeleton-preview" />
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </ul>
             }
           >
-            <ul class={["message-list", { "has-selection": hasChecked() }]}>
-              <For each={props.messages}>
-                {(item) => {
-                  const isChecked = () => props.checkedIds.has(item.id);
-                  const isSelected = () => props.selectedId === item.id;
-                  const isContextOpen = () => contextMenu()?.item.id === item.id;
-                  return (
-                    <li
-                      data-mail-id={item.id}
-                      class={[
-                        "message-row-wrap",
-                        {
-                          "is-checked": isChecked(),
-                          "is-selected": isSelected(),
-                          "is-context-open": isContextOpen(),
-                        },
-                      ]}
-                    >
-                      <div class="message-check-slot" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={isChecked()}
-                          onCheckedChange={() => props.onToggleChecked(item.id)}
-                          aria-label={`Select ${item.subject || "message"}`}
-                        >
-                          <CheckboxIndicator>
-                            <IconCheck />
-                          </CheckboxIndicator>
-                        </Checkbox>
-                      </div>
-                      <button
-                        type="button"
-                        class={[
-                          "message-row",
-                          {
-                            unread: item.unread,
-                            selected: props.selectedId === item.id,
-                          },
-                        ]}
-                        aria-current={props.selectedId === item.id ? "true" : undefined}
-                        onContextMenu={(e) => handleMessageContextMenu(e, item)}
-                        onTouchStart={(e) => handleMessageTouchStart(e, item)}
-                        onTouchMove={handleMessageTouchMove}
-                        onTouchEnd={clearLongPress}
-                        onTouchCancel={clearLongPress}
-                        onClick={() => {
-                          if (suppressNextClick) {
-                            suppressNextClick = false;
-                            return;
+            <div
+              class={[
+                "list-scroll-body",
+                {
+                  "is-switching": isSwitching(),
+                  "is-entering": listEntering(),
+                },
+              ]}
+            >
+              <Show
+                when={props.messages.length > 0}
+                fallback={
+                  <div class="pane-empty">
+                    <Show
+                      when={props.unreadOnly}
+                      fallback={
+                        <Show
+                          when={props.activeSearch}
+                          fallback={
+                            <>
+                              <p class="pane-empty-title">
+                                No messages in {heading().toLowerCase()}
+                              </p>
+                              <p class="pane-empty-copy">
+                                {props.selectedAddress
+                                  ? `No ${heading().toLowerCase()} messages match ${props.selectedAddress}.`
+                                  : FOLDER_META[props.folder].emptyCopy}
+                              </p>
+                            </>
                           }
-                          props.onSelectMessage(item.id);
-                        }}
-                      >
-                        <span class="message-leading">
-                          <Show when={item.unread}>
-                            <span class="unread-dot" aria-label="Unread" />
-                          </Show>
-                        </span>
-                        <span class="message-main">
-                          <span class="message-row-top">
-                            <span class="message-correspondent truncate">
-                              {correspondent(item)}
+                        >
+                          {(query) => (
+                            <>
+                              <p class="pane-empty-title">No matching messages</p>
+                              <p class="pane-empty-copy">
+                                No {heading().toLowerCase()} messages match “{query()}”.
+                              </p>
+                              <div class="pane-empty-actions">
+                                <Button type="button" onClick={() => props.onClearSearch()}>
+                                  Clear search
+                                </Button>
+                              </div>
+                            </>
+                          )}
+                        </Show>
+                      }
+                    >
+                      <p class="pane-empty-title">
+                        {props.activeSearch ? "No matching unread messages" : "No unread messages"}
+                      </p>
+                      <div class="pane-empty-actions">
+                        <Button type="button" onClick={props.onToggleUnread}>
+                          Clear unread filter
+                        </Button>
+                      </div>
+                    </Show>
+                  </div>
+                }
+              >
+                <ul class={["message-list", { "has-selection": hasChecked() }]}>
+                  <For each={props.messages}>
+                    {(item) => {
+                      const isChecked = () => props.checkedIds.has(item.id);
+                      const isSelected = () => props.selectedId === item.id;
+                      const isContextOpen = () => contextMenu()?.item.id === item.id;
+                      const appendIndex = () => appendedOrder().get(item.id);
+                      const isAppended = () => appendIndex() !== undefined;
+                      return (
+                        <li
+                          data-mail-id={item.id}
+                          style={
+                            isAppended()
+                              ? { "--row-enter-delay": `${Math.min(appendIndex() ?? 0, 6) * 24}ms` }
+                              : undefined
+                          }
+                          class={[
+                            "message-row-wrap",
+                            {
+                              "is-checked": isChecked(),
+                              "is-selected": isSelected(),
+                              "is-context-open": isContextOpen(),
+                              "is-appended": isAppended(),
+                            },
+                          ]}
+                        >
+                          <div class="message-check-slot" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={isChecked()}
+                              onCheckedChange={() => props.onToggleChecked(item.id)}
+                              aria-label={`Select ${item.subject || "message"}`}
+                            >
+                              <CheckboxIndicator>
+                                <IconCheck />
+                              </CheckboxIndicator>
+                            </Checkbox>
+                          </div>
+                          <button
+                            type="button"
+                            class={[
+                              "message-row",
+                              {
+                                unread: item.unread,
+                                selected: props.selectedId === item.id,
+                              },
+                            ]}
+                            aria-current={props.selectedId === item.id ? "true" : undefined}
+                            onContextMenu={(e) => handleMessageContextMenu(e, item)}
+                            onTouchStart={(e) => handleMessageTouchStart(e, item)}
+                            onTouchMove={handleMessageTouchMove}
+                            onTouchEnd={clearLongPress}
+                            onTouchCancel={clearLongPress}
+                            onClick={() => {
+                              if (suppressNextClick) {
+                                suppressNextClick = false;
+                                return;
+                              }
+                              props.onSelectMessage(item.id);
+                            }}
+                          >
+                            <span class="message-leading">
+                              <Show when={item.unread}>
+                                <span class="unread-dot" aria-label="Unread" />
+                              </Show>
                             </span>
-                            <time class="message-date" datetime={item.date}>
-                              {formatListDate(item.date)}
-                            </time>
-                          </span>
-                          <span class="message-subject">{item.subject || "(No subject)"}</span>
-                          <span class="message-preview">
-                            {item.preview || "No preview available."}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                }}
-              </For>
-            </ul>
+                            <span class="message-main">
+                              <span class="message-row-top">
+                                <span class="message-correspondent truncate">
+                                  {correspondent(item)}
+                                </span>
+                                <time class="message-date" datetime={item.date}>
+                                  {formatListDate(item.date)}
+                                </time>
+                              </span>
+                              <span class="message-subject">{item.subject || "(No subject)"}</span>
+                              <span class="message-preview">
+                                {item.preview || "No preview available."}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    }}
+                  </For>
+                </ul>
 
-            <Show when={props.hasMore}>
-              <div class="load-more-wrap">
-                <button
-                  type="button"
-                  class="load-more-pill"
-                  disabled={props.loadingMore}
-                  onClick={() => props.onLoadMore()}
-                >
-                  <IconChevronDown />
-                  {props.loadingMore ? "Loading earlier emails…" : "Load earlier emails"}
-                </button>
-              </div>
-            </Show>
+                <Show when={props.hasMore}>
+                  <div ref={(el) => setSentinelEl(el)} class="load-more-sentinel">
+                    <Show
+                      when={props.loadingMore}
+                      fallback={
+                        <div class="load-more-wrap">
+                          <button
+                            type="button"
+                            class="load-more-pill"
+                            onClick={() => props.onLoadMore()}
+                          >
+                            <IconChevronDown />
+                            Load earlier emails
+                          </button>
+                        </div>
+                      }
+                    >
+                      <div class="load-more-loading" role="status" aria-live="polite">
+                        <ul class="message-skeleton-list is-compact" aria-hidden="true">
+                          <For each={LOAD_MORE_SKELETON_ROWS}>
+                            {() => (
+                              <li class="message-skeleton-row">
+                                <span class="skeleton-dot" />
+                                <span class="skeleton-main">
+                                  <span class="skeleton-top">
+                                    <span class="skeleton-bar skeleton-sender" />
+                                    <span class="skeleton-bar skeleton-date" />
+                                  </span>
+                                  <span class="skeleton-bar skeleton-subject" />
+                                  <span class="skeleton-bar skeleton-preview" />
+                                </span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                        <div class="load-more-status">
+                          <span class="load-more-spinner" aria-hidden="true" />
+                          <span>Loading earlier emails…</span>
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </Show>
+              </Show>
+            </div>
           </Show>
-        </Show>
+        </div>
       </div>
 
       <Show when={contextMenu()}>

@@ -2043,8 +2043,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [aliasDomainFilter, setAliasDomainFilter] = createSignal("all");
   const [aliasAction, setAliasAction] = createSignal<{
     address: string;
-    kind: "create" | "default" | "enabled";
+    kind: "create" | "default" | "enabled" | "note";
   } | null>(null);
+  const [editingNoteAddress, setEditingNoteAddress] = createSignal<string | null>(null);
+  const [editingNoteValue, setEditingNoteValue] = createSignal("");
   const [aliasError, setAliasError] = createSignal<string | null>(null);
 
   const [notificationAddress, setNotificationAddress] = createSignal("");
@@ -2143,6 +2145,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
       setNewLocal("");
       setSelectedDomain("");
       setAliasDomainFilter("all");
+      setEditingNoteAddress(null);
+      setEditingNoteValue("");
       setNotificationAddress("");
       setExpandedChannel(null);
     },
@@ -2268,6 +2272,44 @@ export function SettingsDialog(props: SettingsDialogProps) {
       props.onNotify(`${item.address} ${item.enabled ? "disabled" : "enabled"}`, "success");
     } catch (err) {
       setAliasError(err instanceof ApiError ? err.message : "Could not update alias status.");
+    } finally {
+      setAliasAction(null);
+    }
+  }
+
+  function startEditNote(item: AddressItem) {
+    setAliasError(null);
+    setEditingNoteAddress(item.address);
+    setEditingNoteValue(item.note ?? "");
+  }
+
+  function cancelEditNote() {
+    setEditingNoteAddress(null);
+    setEditingNoteValue("");
+  }
+
+  async function handleSaveAliasNote(item: AddressItem, event?: SubmitEvent) {
+    event?.preventDefault();
+    if (aliasAction()) return;
+    const nextNote = editingNoteValue().trim() || null;
+    if (nextNote === (item.note ?? null)) {
+      cancelEditNote();
+      return;
+    }
+    setAliasError(null);
+    setAliasAction({ address: item.address, kind: "note" });
+    try {
+      await updateAddressMeta(item.address, { note: nextNote });
+      await props.onAddressesChanged();
+      cancelEditNote();
+      props.onNotify(
+        nextNote ? `Updated note for ${item.address}` : `Cleared note for ${item.address}`,
+        "success",
+      );
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Could not update alias note.";
+      setAliasError(message);
+      props.onNotify(message, "error");
     } finally {
       setAliasAction(null);
     }
@@ -3075,108 +3117,169 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           const at = item.address.lastIndexOf("@");
                           const localPart = at > 0 ? item.address.slice(0, at) : item.address;
                           const domainPart = at > 0 ? item.address.slice(at) : "";
+                          const isEditingNote = () => editingNoteAddress() === item.address;
+                          const isSavingNote = () =>
+                            aliasAction()?.kind === "note" &&
+                            aliasAction()?.address === item.address;
                           return (
-                            <li class={["settings-alias-row", { "is-disabled": !item.enabled }]}>
-                              <div class="settings-alias-info">
-                                <span class="settings-alias-address" title={item.address}>
-                                  <span class="settings-alias-local">{localPart}</span>
-                                  <Show when={domainPart}>
-                                    <span class="settings-alias-domain">{domainPart}</span>
-                                  </Show>
-                                </span>
-                                <Show when={item.kind === "temp"}>
-                                  <span class="alias-badge alias-badge-temp">
-                                    {item.purgedAt ? "Purged" : "Temp"}
+                            <li
+                              class={[
+                                "settings-alias-row",
+                                {
+                                  "is-disabled": !item.enabled,
+                                  "is-editing-note": isEditingNote(),
+                                },
+                              ]}
+                            >
+                              <div class="settings-alias-row-main">
+                                <div class="settings-alias-info">
+                                  <span class="settings-alias-address" title={item.address}>
+                                    <span class="settings-alias-local">{localPart}</span>
+                                    <Show when={domainPart}>
+                                      <span class="settings-alias-domain">{domainPart}</span>
+                                    </Show>
                                   </span>
-                                </Show>
-                                <Show when={item.autoPurge && !item.purgedAt}>
-                                  <span class="status-badge status-badge-muted">Auto-purge</span>
-                                </Show>
-                                <Show when={item.kind === "auto"}>
-                                  <span class="alias-badge alias-badge-auto">Auto</span>
-                                </Show>
-                                <Show when={item.note}>
-                                  <span class="status-badge status-badge-muted">{item.note}</span>
-                                </Show>
-                                <Show when={item.enabled && item.isDefault}>
-                                  <span class="alias-badge">Default</span>
-                                </Show>
-                                <Show when={!item.enabled}>
-                                  <span class="status-badge status-badge-muted">Disabled</span>
-                                </Show>
-                              </div>
-                              <div class="settings-row-actions">
-                                <Show when={item.kind === "temp" && !item.purgedAt}>
+                                  <Show when={item.kind === "temp"}>
+                                    <span class="alias-badge alias-badge-temp">
+                                      {item.purgedAt ? "Purged" : "Temp"}
+                                    </span>
+                                  </Show>
+                                  <Show when={item.autoPurge && !item.purgedAt}>
+                                    <span class="status-badge status-badge-muted">Auto-purge</span>
+                                  </Show>
+                                  <Show when={item.kind === "auto"}>
+                                    <span class="alias-badge alias-badge-auto">Auto</span>
+                                  </Show>
+                                  <Show when={item.note && !isEditingNote()}>
+                                    <span class="status-badge status-badge-muted">{item.note}</span>
+                                  </Show>
+                                  <Show when={item.enabled && item.isDefault}>
+                                    <span class="alias-badge">Default</span>
+                                  </Show>
+                                  <Show when={!item.enabled}>
+                                    <span class="status-badge status-badge-muted">Disabled</span>
+                                  </Show>
+                                </div>
+                                <div class="settings-row-actions">
                                   <Button
                                     type="button"
                                     class="nc-btn-sm"
                                     disabled={Boolean(aliasAction())}
+                                    aria-label={`${item.note ? "Edit" : "Add"} note for ${item.address}`}
                                     onClick={() => {
-                                      void (async () => {
-                                        try {
-                                          await updateAddressMeta(item.address, {
-                                            autoPurge: !item.autoPurge,
-                                          });
-                                          await props.onAddressesChanged();
-                                          props.onNotify(
-                                            !item.autoPurge
-                                              ? `Auto-purge enabled for ${item.address}`
-                                              : `Auto-purge disabled for ${item.address}`,
-                                            "success",
-                                          );
-                                        } catch (err) {
-                                          props.onNotify(
-                                            err instanceof ApiError
-                                              ? err.message
-                                              : "Could not update alias cleanup setting.",
-                                            "error",
-                                          );
-                                        }
-                                      })();
+                                      if (isEditingNote()) cancelEditNote();
+                                      else startEditNote(item);
                                     }}
                                   >
-                                    {item.autoPurge ? "Keep mail" : "Auto-purge"}
+                                    {isEditingNote()
+                                      ? "Cancel"
+                                      : item.note
+                                        ? "Edit note"
+                                        : "Add note"}
                                   </Button>
-                                </Show>
-                                <Button
-                                  type="button"
-                                  class="nc-btn-sm"
-                                  onClick={() => {
-                                    setNotificationAddress(item.address);
-                                    setActiveTab("channels");
-                                  }}
-                                >
-                                  Notifications
-                                </Button>
-                                <Show when={item.enabled && !item.isDefault}>
+                                  <Show when={item.kind === "temp" && !item.purgedAt}>
+                                    <Button
+                                      type="button"
+                                      class="nc-btn-sm"
+                                      disabled={Boolean(aliasAction())}
+                                      onClick={() => {
+                                        void (async () => {
+                                          try {
+                                            await updateAddressMeta(item.address, {
+                                              autoPurge: !item.autoPurge,
+                                            });
+                                            await props.onAddressesChanged();
+                                            props.onNotify(
+                                              !item.autoPurge
+                                                ? `Auto-purge enabled for ${item.address}`
+                                                : `Auto-purge disabled for ${item.address}`,
+                                              "success",
+                                            );
+                                          } catch (err) {
+                                            props.onNotify(
+                                              err instanceof ApiError
+                                                ? err.message
+                                                : "Could not update alias cleanup setting.",
+                                              "error",
+                                            );
+                                          }
+                                        })();
+                                      }}
+                                    >
+                                      {item.autoPurge ? "Keep mail" : "Auto-purge"}
+                                    </Button>
+                                  </Show>
+                                  <Button
+                                    type="button"
+                                    class="nc-btn-sm"
+                                    onClick={() => {
+                                      setNotificationAddress(item.address);
+                                      setActiveTab("channels");
+                                    }}
+                                  >
+                                    Notifications
+                                  </Button>
+                                  <Show when={item.enabled && !item.isDefault}>
+                                    <Button
+                                      type="button"
+                                      class="nc-btn-sm"
+                                      disabled={Boolean(aliasAction())}
+                                      aria-label={`Make ${item.address} the default alias`}
+                                      onClick={() => handleSetDefault(item)}
+                                    >
+                                      {aliasAction()?.kind === "default" &&
+                                      aliasAction()?.address === item.address
+                                        ? "Updating…"
+                                        : "Make default"}
+                                    </Button>
+                                  </Show>
                                   <Button
                                     type="button"
                                     class="nc-btn-sm"
                                     disabled={Boolean(aliasAction())}
-                                    aria-label={`Make ${item.address} the default alias`}
-                                    onClick={() => handleSetDefault(item)}
+                                    aria-label={`${item.enabled ? "Disable" : "Enable"} ${item.address}`}
+                                    onClick={() => handleSetAliasEnabled(item)}
                                   >
-                                    {aliasAction()?.kind === "default" &&
+                                    {aliasAction()?.kind === "enabled" &&
                                     aliasAction()?.address === item.address
                                       ? "Updating…"
-                                      : "Make default"}
+                                      : item.enabled
+                                        ? "Disable"
+                                        : "Enable"}
                                   </Button>
-                                </Show>
-                                <Button
-                                  type="button"
-                                  class="nc-btn-sm"
-                                  disabled={Boolean(aliasAction())}
-                                  aria-label={`${item.enabled ? "Disable" : "Enable"} ${item.address}`}
-                                  onClick={() => handleSetAliasEnabled(item)}
-                                >
-                                  {aliasAction()?.kind === "enabled" &&
-                                  aliasAction()?.address === item.address
-                                    ? "Updating…"
-                                    : item.enabled
-                                      ? "Disable"
-                                      : "Enable"}
-                                </Button>
+                                </div>
                               </div>
+                              <Show when={isEditingNote()}>
+                                <form
+                                  class="alias-note-editor"
+                                  onSubmit={(e) => void handleSaveAliasNote(item, e)}
+                                >
+                                  <input
+                                    type="text"
+                                    class="alias-note-input"
+                                    maxlength={120}
+                                    placeholder="Note (e.g. Primary, Work, Billing) — leave empty to clear"
+                                    aria-label={`Note for ${item.address}`}
+                                    disabled={isSavingNote()}
+                                    value={editingNoteValue()}
+                                    onInput={(e) => setEditingNoteValue(e.currentTarget.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Escape") {
+                                        e.preventDefault();
+                                        cancelEditNote();
+                                      }
+                                    }}
+                                  />
+                                  <Button
+                                    type="submit"
+                                    data-variant="solid"
+                                    class="nc-btn-sm"
+                                    disabled={isSavingNote()}
+                                  >
+                                    {isSavingNote() ? "Saving…" : "Save"}
+                                  </Button>
+                                </form>
+                              </Show>
                             </li>
                           );
                         }}

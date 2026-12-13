@@ -49,9 +49,19 @@ function matchesRule(
 
   let candidate = "";
   switch (field) {
-    case "from":
-      candidate = ctx.sender.toLowerCase();
-      break;
+    case "from": {
+      const full = ctx.sender.toLowerCase();
+      const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(full);
+      const bare = angleMatch ? angleMatch[1] : full;
+      switch (operator) {
+        case "equals":
+          return full === target || bare === target;
+        case "ends_with":
+          return full.endsWith(target) || bare.endsWith(target);
+        default:
+          return full.includes(target);
+      }
+    }
     case "domain": {
       const at = ctx.sender.lastIndexOf("@");
       candidate =

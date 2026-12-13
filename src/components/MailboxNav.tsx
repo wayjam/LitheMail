@@ -8,11 +8,13 @@ import {
   IconBrand,
   IconCheckCircle,
   IconChevronDown,
+  IconClose,
   IconCompose,
   IconCopy,
   IconInbox,
   IconLogout,
   IconPlus,
+  IconSearch,
   IconSent,
   IconSettings,
   IconSlashCircle,
@@ -93,6 +95,7 @@ export function MailboxNav(props: MailboxNavProps) {
   const [tempTtl, setTempTtl] = createSignal<number | null>(24 * 60);
   const [tempAutoPurge, setTempAutoPurge] = createSignal(false);
   const [creatingTemp, setCreatingTemp] = createSignal(false);
+  const [aliasFilter, setAliasFilter] = createSignal("");
   const [collapsedDomains, setCollapsedDomains] = createSignal<Set<string>>(new Set());
   const [contextMenu, setContextMenu] = createSignal<{
     item: AddressItem;
@@ -168,13 +171,25 @@ export function MailboxNav(props: MailboxNavProps) {
     };
   });
 
+  const normalizedAliasFilter = createMemo(() => aliasFilter().trim().toLowerCase());
+
+  const filteredAddresses = createMemo(() => {
+    const query = normalizedAliasFilter();
+    if (!query) return props.addresses;
+    return props.addresses.filter(
+      (item) =>
+        item.address.toLowerCase().includes(query) ||
+        (item.note?.toLowerCase().includes(query) ?? false),
+    );
+  });
+
   const aliasGroups = createMemo(() => {
     const groups = new Map<string, AddressItem[]>();
     const configuredOrder = props.domains ?? (props.domain ? [props.domain] : []);
     for (const d of configuredOrder) {
       groups.set(d.toLowerCase(), []);
     }
-    for (const item of props.addresses) {
+    for (const item of filteredAddresses()) {
       const { domain } = splitEmailAddress(item.address);
       const key = domain || props.domain.toLowerCase();
       const bucket = groups.get(key);
@@ -435,64 +450,110 @@ export function MailboxNav(props: MailboxNavProps) {
           if (contextMenu()) setContextMenu(null);
         }}
       >
-        <div class="nav-section-header">
-          <span class="nav-section-title">Aliases</span>
-          <button
-            type="button"
-            class="nav-manage-btn"
-            onClick={() => props.onOpenSettings("aliases")}
-          >
-            Manage
-          </button>
+        <div class="nav-aliases-sticky">
+          <div class="nav-section-header">
+            <span class="nav-section-title">Aliases</span>
+            <button
+              type="button"
+              class="nav-manage-btn"
+              onClick={() => props.onOpenSettings("aliases")}
+            >
+              Manage
+            </button>
+          </div>
+
+          <div class="alias-filter-box">
+            <span class="alias-filter-icon" aria-hidden="true">
+              <IconSearch />
+            </span>
+            <input
+              type="text"
+              class="alias-filter-input"
+              placeholder="Filter aliases…"
+              aria-label="Filter aliases"
+              value={aliasFilter()}
+              onInput={(e) => setAliasFilter(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && aliasFilter()) {
+                  e.preventDefault();
+                  setAliasFilter("");
+                }
+              }}
+            />
+            <Show when={aliasFilter()}>
+              <button
+                type="button"
+                class="alias-filter-clear"
+                aria-label="Clear alias filter"
+                onClick={() => setAliasFilter("")}
+              >
+                <IconClose />
+              </button>
+            </Show>
+          </div>
         </div>
 
         <ul class="alias-filter-list">
-          <li>
-            <button
-              type="button"
-              class={["nav-item", "alias-filter-item", { active: props.selectedAddress === "" }]}
-              aria-current={props.selectedAddress === "" ? "true" : undefined}
-              onClick={() => props.onSelectAddress("")}
-            >
-              <span class="alias-label">All addresses</span>
-              <UnreadCount count={props.inboxUnread} />
-            </button>
-          </li>
+          <Show when={!normalizedAliasFilter()}>
+            <li>
+              <button
+                type="button"
+                class={["nav-item", "alias-filter-item", { active: props.selectedAddress === "" }]}
+                aria-current={props.selectedAddress === "" ? "true" : undefined}
+                onClick={() => props.onSelectAddress("")}
+              >
+                <span class="alias-label">All addresses</span>
+                <UnreadCount count={props.inboxUnread} />
+              </button>
+            </li>
+          </Show>
 
           <Show
-            when={showDomainGroups()}
-            fallback={<For each={props.addresses}>{(item) => renderAliasRow(item, false)}</For>}
+            when={filteredAddresses().length > 0}
+            fallback={
+              <Show when={normalizedAliasFilter()}>
+                <li class="alias-filter-empty">No matching aliases</li>
+              </Show>
+            }
           >
-            <For each={aliasGroups()}>
-              {(group) => {
-                const isCollapsed = () => collapsedDomains().has(group.domain);
-                return (
-                  <li class="alias-domain-group">
-                    <button
-                      type="button"
-                      class={["alias-domain-header", { "is-collapsed": isCollapsed() }]}
-                      aria-expanded={!isCollapsed() ? "true" : "false"}
-                      onClick={() => toggleDomainGroup(group.domain)}
-                    >
-                      <span class="alias-domain-header-chevron" aria-hidden="true">
-                        <IconChevronDown />
-                      </span>
-                      <span class="alias-domain-header-label" title={`@${group.domain}`}>
-                        @{group.domain}
-                      </span>
-                      <Show when={isCollapsed()}>
-                        <UnreadCount count={group.unread} />
+            <Show
+              when={showDomainGroups()}
+              fallback={
+                <For each={filteredAddresses()}>{(item) => renderAliasRow(item, false)}</For>
+              }
+            >
+              <For each={aliasGroups()}>
+                {(group) => {
+                  const isCollapsed = () =>
+                    !normalizedAliasFilter() && collapsedDomains().has(group.domain);
+                  return (
+                    <li class="alias-domain-group">
+                      <button
+                        type="button"
+                        class={["alias-domain-header", { "is-collapsed": isCollapsed() }]}
+                        aria-expanded={!isCollapsed() ? "true" : "false"}
+                        onClick={() => toggleDomainGroup(group.domain)}
+                      >
+                        <span class="alias-domain-header-chevron" aria-hidden="true">
+                          <IconChevronDown />
+                        </span>
+                        <span class="alias-domain-header-label" title={`@${group.domain}`}>
+                          @{group.domain}
+                        </span>
+                        <Show when={isCollapsed()}>
+                          <UnreadCount count={group.unread} />
+                        </Show>
+                      </button>
+                      <Show when={!isCollapsed()}>
+                        <ul class="alias-filter-list alias-domain-sublist">
+                          <For each={group.items}>{(item) => renderAliasRow(item, true)}</For>
+                        </ul>
                       </Show>
-                    </button>
-                    <Show when={!isCollapsed()}>
-                      <ul class="alias-filter-list alias-domain-sublist">
-                        <For each={group.items}>{(item) => renderAliasRow(item, true)}</For>
-                      </ul>
-                    </Show>
-                  </li>
-                );
-              }}
-            </For>
+                    </li>
+                  );
+                }}
+              </For>
+            </Show>
           </Show>
         </ul>
       </div>

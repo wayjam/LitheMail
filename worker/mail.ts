@@ -811,6 +811,21 @@ function extractUnsubscribeUrl(
   return mailtoMatch ? mailtoMatch[1] : null;
 }
 
+function formatInboundSender(
+  from: { name?: string; address?: string } | undefined,
+  fallback: string,
+): string {
+  const address = from?.address?.trim() || fallback.trim();
+  const rawName = from?.name
+    ?.replace(/[\r\n\x00<>"]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (rawName && rawName.toLowerCase() !== address.toLowerCase()) {
+    return `${rawName} <${address}>`.slice(0, 998);
+  }
+  return address.slice(0, 998);
+}
+
 async function prepareInbound(
   env: Env,
   fromFallback: string,
@@ -855,7 +870,7 @@ async function prepareInbound(
   const isBulk = isBulkMail(parsed.headers).bulk;
   return {
     id,
-    sender: (parsed.from?.address || fromFallback).slice(0, 998),
+    sender: formatInboundSender(parsed.from, fromFallback),
     cc: cc.slice(0, 998),
     subject: (parsed.subject ?? "").slice(0, 998),
     preview: previewOf(body),
