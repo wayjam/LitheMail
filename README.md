@@ -1,33 +1,55 @@
 # LitheMail
 
-LitheMail is a lightweight, invitation-only **personal & small-team mailbox + disposable burner email workbench** built on Hono, SolidJS, SQLite (Cloudflare D1 + FTS5), and R2. It combines a full-featured webmail client, standards-compliant JMAP server (RFC 8620 / RFC 8621), AI-ready MCP server, and 1-click temporary alias workflow in a single lightweight deployment.
+**Lightweight personal & small-team webmail + disposable burner alias workbench.**
+Built on Hono, SolidJS, SQLite (Cloudflare D1 + FTS5), and R2 — with full JMAP (RFC 8620 / 8621) & AI-ready MCP support.
 
-## Why LitheMail (Product Positioning & Strengths)
+[Live Demo](#try-the-live-demo) · [Highlights](#why-lithemail) · [Showcase](#interface-showcase) · [Deployment](#deployment-modes) · [Quick Start](#quick-start) · [JMAP & MCP](#jmap--mcp-integration)
 
-- **Formal Mailbox + Burner Workbench in One**: Unlike single-purpose disposable email tools, LitheMail handles both permanent addresses and 1-click temporary aliases (`Temp` with TTL, notes, and optional auto-purge) plus optional admin **Catch-all Auto-Capture** (`Auto` aliases) with one-click burn/disable.
-- **Zero-Click OTP & Verification Flow**: Automatically extracts verification codes across English, Chinese, and Japanese templates and surfaces a 1-click copy pill **directly on the message list row**—no need to open the email.
+![LitheMail 3-pane inbox and verification code reader in Light and Dark themes](docs/assets/hero-inbox.webp)
+
+## Why LitheMail
+
+- **Formal Mailbox + Burner Workbench in One**: Manage permanent multi-domain addresses alongside 1-click temporary aliases (`Temp` with TTL, notes, and optional auto-purge) plus optional admin **Catch-all Auto-Capture** (`Auto` aliases) with one-click burn/disable.
+- **Fast, Fluid SolidJS Interface**: 3-pane desktop & responsive mobile webmail with Shared Element Transitions, right-click / mobile long-press context menus on aliases and message rows, reader-level 1-click OTP verification code copy (EN / ZH / JA), `List-Unsubscribe`, and drag-and-drop `.eml` batch import.
 - **Built for AI Agents & Automation (MCP + Rules + Webhooks)**: Exposes a Streamable HTTP MCP server (`POST /mcp`, Bearer App Token auth) so AI clients (Claude, Cursor, scripts) can run the full loop: `create_temp_alias` → trigger signup → `search_emails(alias)` → `read_email` → `disable_alias`. Inbound rules also support pure-header bulk detection (`is_bulk`) and HMAC-signed webhooks.
 - **Standards-Based JMAP + Modern Web UI**: Full RFC 8620 / RFC 8621 JMAP server with `header` filtering (`Message-ID`, `In-Reply-To`, `References`), FTS5 body search, and App Tokens (Bearer / Basic) for third-party clients (`aerc`, `Twake Mail`, `Ltt.rs`) alongside a fast, code-split SolidJS SPA.
 - **Edge-Light Footprint**: Pure static SolidJS frontend + lightweight Hono backend (no heavy SSR framework overhead), D1 Read Replica bookmark sessions, throttled token writes, partial unread indexes, and optional Hibernatable Durable Object WebSocket push (`/api/realtime`).
 - **Security-First by Default**: Mandatory TOTP 2FA + one-time recovery codes + WebAuthn Passkeys, encrypted notification/webhook secrets at rest, zero-permission sandboxed HTML iframe rendering with strict CSP, and same-origin CSRF protection.
 
-## Features
+## Interface Showcase
 
-- **Burner / Temporary Aliases**: Generate readable random aliases (`amber-fox-4821@domain`) from the sidebar with 1-click clipboard copy, purpose notes, TTL (`1h` / `24h` / `7d` / permanent), inline copy & burn actions, and optional **Auto-Purge after expiry** (configurable grace period `0h` / `24h` / `7d` that deletes expired D1 rows and R2 blobs via Cron).
-- **Catch-all Auto-Capture**: Optional administrator toggle in **Settings → Aliases** to automatically capture mail sent to any unused prefix on configured domains as an `Auto` alias, with 1-click burn/reject at SMTP if spammed.
-- **Webmail & Folders**: Inbox, Drafts, Sent, Archive, and Trash with `Cc`/`Bcc`, Reply/Forward, draft auto-save, multi-select batch actions, permanent delete, list-row & reader OTP copy, and `List-Unsubscribe` one-click unsubscribe.
-- **Full-Text Search**: SQLite FTS5 search across subject, sender, recipients, and body text, plus unread and per-alias filtering.
-- **JMAP Protocol (RFC 8620 / RFC 8621)**: Discovery (`/.well-known/jmap`), session, `Mailbox`, `Thread`, `Email`, `Identity`, `EmailSubmission`, `header` filtering, blob upload/download, and EventSource endpoints.
-- **Multi-Domain Aliases & Cloudflare Sync**: Configure `MAIL_DOMAIN` / `MAIL_DOMAINS` in `wrangler.jsonc`. Optionally set `CF_API_TOKEN` to inspect Email Routing status and sync catch-all rules from **Settings → Aliases**.
+| Burner Workbench & Responsive Mobile | AI-Ready MCP & Multi-Domain Aliases |
+| :---: | :---: |
+| ![Burner alias workbench in Light mode paired with responsive Dark mobile inbox](docs/assets/feature-burner-mobile.webp) | ![MCP integration guide in Light mode and multi-domain Aliases settings in Dark mode](docs/assets/feature-mcp-aliases.webp) |
+| 1-click readable temp aliases with TTL & auto-purge, plus a native-feeling mobile inbox. | Copy-ready Claude/Cursor MCP snippets alongside catch-all auto-capture and Cloudflare sync. |
+
+## Try the Live Demo
+
+Preview LitheMail instantly with zero backend setup using the static demo bundle (`pnpm build:demo`, auto-deployed to GitHub Pages via `.github/workflows/deploy-demo.yml`):
+
+- **Email / Username**: `demo@example.com` (or `demo`)
+- **Password**: `demo`
+
+## Capabilities at a Glance
+
+- **Burner & Catch-All Aliases**: Generate readable random aliases (`amber-fox-4821@domain`) from the sidebar with 1-click copy, purpose notes, TTL (`1h` / `24h` / `7d` / permanent), right-click / mobile long-press quick actions, optional **Auto-Purge after expiry** (`0h` / `24h` / `7d` grace period via Cron), optional admin **Catch-all Auto-Capture** (`Auto` aliases), and multi-domain Cloudflare Email Routing sync.
+- **Full Webmail & FTS5 Search**: Inbox, Drafts, Sent, Archive, and Trash with `Cc`/`Bcc`, Reply/Forward, draft auto-save, multi-select batch actions, permanent delete, reader-level 1-click OTP copy, `List-Unsubscribe`, SQLite FTS5 full-text search across subject/sender/recipients/body, unread & per-alias filtering, and `.eml` batch import (up to 20 files per request).
 - **Dual Outbound Providers**: Send via Resend (`RESEND_API_KEY`) or Cloudflare Email Sending (`send_email` binding `EMAIL`), selectable via `OUTBOUND_PROVIDER` (`auto` / `resend` / `cloudflare`), with deterministic RFC 5322 `Message-ID` headers for reply threading.
-- **Inbound Routing Rules**: Match incoming mail by `from`, `domain`, `subject`, `to`, or pure-header bulk detection (`is_bulk`) to `skip_notify`, `mark_read`, `archive`, `trash`, `reject`, or signed `webhook`.
-- **Notification Channels**: Webhook, Telegram, ntfy, and Bark with account defaults, per-alias `inherit`/`override`/`off` modes, delivery audit history, and automatic retries.
-- **MCP Endpoint (`POST /mcp`)**: Streamable HTTP JSON-RPC 2.0 (MCP `2025-03-26`) with Bearer App Token auth exposing `list_mailboxes`, `search_emails`, `read_email`, `create_draft`, `list_aliases`, `create_temp_alias`, and `disable_alias`, with a dedicated setup guide under **Settings → MCP**.
-- **`.eml` Batch Import**: Import up to 20 `.eml` files per request into Inbox or Archive from **Settings → General**.
+- **Inbound Rules & Notifications**: Match incoming mail by `from`, `domain`, `subject`, `to`, or pure-header bulk detection (`is_bulk`) to `skip_notify`, `mark_read`, `archive`, `trash`, `reject`, or signed `webhook`. Push alerts to Webhook, Telegram, ntfy, or Bark with account defaults, per-alias `inherit`/`override`/`off` modes, delivery audit history, and automatic retries.
+- **JMAP & MCP Standards**: Full RFC 8620 / RFC 8621 JMAP server alongside a Streamable HTTP MCP server (`POST /mcp`, MCP `2025-03-26`) exposing `list_mailboxes`, `search_emails`, `read_email`, `create_draft`, `list_aliases`, `create_temp_alias`, and `disable_alias`.
 
-## Try it locally
+## Deployment Modes
 
-Use a Node.js release supported by Vite 8 and Wrangler. From the project root, run:
+| | Mode A: Cloudflare Workers (Zero-Ops) | Mode B: Self-Hosted Node.js / Docker + CF Relay |
+| --- | --- | --- |
+| **Compute** | Cloudflare Workers | Node.js 22+ / Docker Compose |
+| **Database & Blobs** | Cloudflare D1 (FTS5) + R2 | Built-in `node:sqlite` (WAL) + local disk (`DATA_DIR/r2`) |
+| **Inbound Mail** | Direct Cloudflare Email Routing | Zero-buffer CF Worker streaming relay (`~0ms` CPU) |
+| **Best For** | Zero maintenance, free/low-cost personal mail | Large mailboxes, no Worker CPU/RAM/D1 quotas |
+
+## Quick Start
+
+For full local setup, demo seeding, resetting local passwords/D1 state, simulated inbound mail, and verification commands, see [docs/development.md](docs/development.md).
 
 ```sh
 pnpm install --frozen-lockfile
@@ -37,63 +59,15 @@ pnpm build
 pnpm dev
 ```
 
-`pnpm setup:local` generates `.dev.vars` (with restricted permissions) and prints the initial password and `SETUP_TOKEN` for `ADMIN_EMAIL` (default `admin@example.com` in `wrangler.jsonc`).
+## JMAP & MCP Integration
 
-### Option A: Seed demo data (recommended for development)
+| Interface | Endpoint | Authentication |
+| --- | --- | --- |
+| **JMAP Discovery** | `GET /.well-known/jmap` | Redirects to `/jmap/session` |
+| **JMAP API** | `POST /jmap/api` | Session cookie, `Bearer mw_jmap_…`, or Basic (`<email>:<app-token>`) |
+| **MCP Server** | `POST /mcp` | `Authorization: Bearer mw_jmap_…` (Streamable HTTP, MCP `2025-03-26`) |
 
-With `pnpm dev` running on `http://127.0.0.1:8787`, run `seed:demo` using the credentials printed by `setup:local`:
-
-```sh
-INITIAL_PASSWORD="<printed-password>" SETUP_TOKEN="<printed-setup-token>" pnpm run seed:demo
-```
-
-This script completes initial admin enrollment (setting password to `demo-password-2026` by default unless `NEXT_PASSWORD` is provided, and printing the `TOTP secret`), creates sample aliases (`foo@example.com`, `bar@example.com`, `baz@example.com`, `hello@example.com`), delivers sample inbound emails (including attachments, unread/read states, Archive/Trash items, and `List-Unsubscribe`), and creates a sample draft.
-
-If your account is already enrolled and you want to re-run `seed:demo`, pass your existing `TOTP_SECRET` and `NEXT_PASSWORD`:
-
-```sh
-TOTP_SECRET="<your-totp-secret>" NEXT_PASSWORD="demo-password-2026" pnpm run seed:demo
-```
-
-### Option B: Manual browser setup & simulated inbound mail
-
-Open <http://127.0.0.1:8787>. Sign in as `admin@example.com` (or your configured `ADMIN_EMAIL`) using the initial password and setup token printed by `setup:local`. Add the displayed TOTP secret to an authenticator, enter its 6-digit code, choose a new password (at least 12 characters), and save the recovery codes offline.
-
-Open **Settings → Security** as the administrator to create an invitation or generate **App Tokens** (`mw_jmap_...`) for JMAP clients and MCP. An unused invitation expires after 24 hours, and disabling an account revokes its active sessions.
-
-Add a mailbox address in **Settings → Aliases** (or click **+ Temp** in the sidebar) before simulating inbound delivery:
-
-```sh
-printf '%s\r\n' \
-  'From: Trial Sender <sender@example.org>' \
-  'To: foo@example.com' \
-  'Subject: LitheMail trial message' \
-  'Message-ID: <lithemail-trial-1@example.org>' \
-  'Content-Type: text/plain; charset=UTF-8' \
-  '' \
-  'Your verification code is 482910.' |
-  curl --fail-with-body 'http://127.0.0.1:8787/cdn-cgi/local/email' \
-    --url-query 'from=sender@example.org' \
-    --url-query 'to=foo@example.com' \
-    --data-binary @-
-```
-
-## JMAP & MCP integration
-
-- **JMAP Discovery**: `GET /.well-known/jmap` (redirects to `/jmap/session`)
-- **JMAP API**: `POST /jmap/api`
-- **Authentication**: Browser session cookie, `Authorization: Bearer mw_jmap_...`, or HTTP Basic auth (`<email>:<app-token>`)
-- **MCP Endpoint**: `POST /mcp` with `Authorization: Bearer mw_jmap_...` (copy-ready Claude Desktop / Cursor / Claude Code / curl snippets available in **Settings → MCP**)
-
-## Verify changes
-
-```sh
-pnpm check
-node --test scripts/properties.test.mjs
-pnpm verify
-```
-
-The property test suite validates invariants for pure-header bulk detection, OTP extraction, and cursor-based pagination merging. The end-to-end verification script runs a Wrangler dry-run bundle and exercises isolated Miniflare D1/R2 storage across authentication, JMAP discovery/API/upload/download/changes, app token Bearer/Basic auth, multi-domain & temporary aliases, catch-all auto-capture, auto-purge after expiry, Resend idempotent retries, inbound rules, FTS5 body search, `.eml` import, all four notification channels, and the `/mcp` endpoint.
+Copy-ready snippets for Claude Desktop, Cursor, Claude Code CLI, and `curl` are built into **Settings → MCP**.
 
 ## Prepare production after acceptance
 
@@ -139,3 +113,29 @@ DATA_DIR=./data INBOUND_RELAY_SECRET="<random-secret>" pnpm start:node
 2. **Deploy the Cloudflare Worker in streaming relay mode**: set `RELAY_TARGET_URL=https://<your-domain>/inbound/relay` and the same `INBOUND_RELAY_SECRET` on your Cloudflare Worker (`wrangler secret put INBOUND_RELAY_SECRET`), then point Cloudflare Email Routing Catch-All to that Worker. The Worker streams `message.raw` directly to your server (~0ms CPU, constant memory), turns `422` responses into SMTP `550` rejections, and throws on `5xx`/network errors so Cloudflare triggers temporary SMTP retries instead of permanent bounces.
 
 Register the intended aliases and complete initial sign-in before changing Email Routing. Record the previous catch-all rule and validate the new Worker with a controlled recipient before switching the domain-wide rule.
+
+### Subpath Deployment (Optional)
+
+To serve LitheMail under a URL subpath (for example `https://example.com/mail/`):
+
+1. Set `VITE_BASE` when building the frontend bundle:
+
+```sh
+VITE_BASE=/mail/ pnpm build
+# Or for the static demo bundle:
+VITE_BASE=/mail/ pnpm build:demo
+```
+
+2. Strip the subpath prefix in your reverse proxy before forwarding requests to the Node server or Worker (because backend routes match from `/`). For example, in Nginx:
+
+```nginx
+location /mail/ {
+  proxy_pass http://127.0.0.1:8787/;
+  proxy_http_version 1.1;
+  proxy_set_header Upgrade $http_upgrade;
+  proxy_set_header Connection "upgrade";
+  proxy_set_header Host $host;
+}
+```
+
+3. Set `PUBLIC_URL=https://example.com/mail` so deep links in notification messages point to the subpath.
