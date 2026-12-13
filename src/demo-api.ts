@@ -36,7 +36,7 @@ export class ApiError extends Error {
   }
 }
 
-const DEMO_DOMAIN = "lithemail.dev";
+const DEMO_DOMAIN = "example.com";
 const DEMO_EMAIL = `demo@${DEMO_DOMAIN}`;
 
 let authenticated = false;
@@ -311,11 +311,11 @@ export async function postPasskeyRegisterVerify(_payload: {
 }
 
 export async function postPasskeyLoginOptions(): Promise<PublicKeyCredentialRequestOptionsJSON> {
-  throw new ApiError(400, "Use demo@lithemail.dev / demo to sign in.");
+  throw new ApiError(400, `Use ${DEMO_EMAIL} / demo to sign in.`);
 }
 
 export async function postPasskeyLoginVerify(_response: unknown): Promise<{ ok: boolean }> {
-  throw new ApiError(400, "Use demo@lithemail.dev / demo to sign in.");
+  throw new ApiError(400, `Use ${DEMO_EMAIL} / demo to sign in.`);
 }
 
 export async function getAppTokens(): Promise<{ tokens: AppTokenItem[] }> {
