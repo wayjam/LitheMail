@@ -2,6 +2,9 @@ import { asc, desc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import PostalMime from "postal-mime";
 import { isBulkMail } from "./bulk-mail";
+import { previewOf } from "./preview";
+
+export { previewOf };
 import { authAccount, getDb, mailAddresses } from "./db";
 import type { Env } from "./env";
 import { HttpError, json, readValidatedJson } from "./http";
@@ -95,11 +98,6 @@ export function attachmentInfo(
     size,
     type: /^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/.test(type) && type.length <= 127 ? type : GENERIC_TYPE,
   };
-}
-
-export function previewOf({ text, html }: MailBody): string {
-  const excerpt = text.trimStart().slice(0, 1024) || html.slice(0, 4096).replace(/<[^>]*>/g, " ");
-  return excerpt.replace(/\s+/g, " ").trim().slice(0, 240);
 }
 
 export async function storeAttachments(env: Env, id: string, files: Upload[]): Promise<void> {

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { findVerificationCode } from "../src/verification-code.ts";
 import { isBulkMail } from "../worker/bulk-mail.ts";
+import { previewOf } from "../worker/preview.ts";
 
 // Deterministic Mulberry32 PRNG for reproducible property testing
 function makeRng(seed = 0x5f3759df) {
@@ -358,4 +359,46 @@ test("Node self-hosted adapter: SQLite D1 migrations, FS R2, /inbound/relay, and
     sqlite.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("previewOf: strips head, style, script, comments, and decodes entities from HTML-only mail", () => {
+  const html = `<!DOCTYPE html>
+<html>
+  <head>
+    <title>Meta</title>
+    <style>
+      @media all and (max-width: 480px){*[class="mb_hide"]{display:none!important;}}
+      ${".cls{color:#333;}".repeat(400)}
+    </style>
+  </head>
+  <body>
+    <!-- hidden preheader -->
+    <div>Hi&nbsp;there,&zwnj;\u200b use code <strong>446878</strong> to log in &amp; verify.</div>
+    <script>window.secret = 1;</script>
+    <p>It expires in 10 minutes.</p>
+  </body>
+</html>`;
+  const result = previewOf({ text: "", html });
+  assert.equal(result, "Hi there, use code 446878 to log in & verify. It expires in 10 minutes.");
+  assert.doesNotMatch(result, /@media|mb_hide|window\.secret|preheader|Meta/);
+});
+
+test("previewOf: falls back to html when text only contains whitespace or zero-width fillers", () => {
+  assert.equal(
+    previewOf({
+      text: "  \u200c\u200b\ufeff \n\t ",
+      html: "<p>Hello &#39;world&#39; &#x2192; ok</p>",
+    }),
+    "Hello 'world' → ok",
+  );
+});
+
+test("previewOf: handles unclosed style/comment/tag safely and enforces 240 char limit", () => {
+  assert.equal(previewOf({ text: "", html: "<style>@media all { .a { color: red;" }), "");
+  assert.equal(
+    previewOf({ text: "", html: "<p>Visible text</p><!-- unclosed comment" }),
+    "Visible text",
+  );
+  assert.equal(previewOf({ text: "", html: "<p>Hello</p><div class='x" }), "Hello");
+  assert.equal(previewOf({ text: "a".repeat(300), html: "" }).length, 240);
 });
