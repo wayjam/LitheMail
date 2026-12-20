@@ -13,6 +13,7 @@ import {
   formatFullDate,
   formatListDate,
 } from "../format";
+import { buildRouteUrl, parseCurrentRoute } from "../router";
 import { buildSandboxedHtmlDocument } from "../sandbox";
 import { themePreference } from "../theme";
 import type { Folder, MailDetail, MailMove } from "../types";
@@ -106,10 +107,15 @@ export function MessageReader(props: MessageReaderProps) {
   });
 
   async function copyPermalink(id: string) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("mail", id);
+    const route = parseCurrentRoute();
+    const relative = buildRouteUrl({
+      ...route,
+      mailId: id,
+      settingsOpen: false,
+    });
+    const permalink = new URL(relative, window.location.origin).toString();
     try {
-      await navigator.clipboard.writeText(url.toString());
+      await navigator.clipboard.writeText(permalink);
       setCopiedLink(true);
       props.onNotify("Message link copied");
       window.setTimeout(() => setCopiedLink(false), 1800);
@@ -130,7 +136,7 @@ export function MessageReader(props: MessageReaderProps) {
   }
 
   return (
-    <section class="reader-pane" aria-label="Message reader">
+    <main class="reader-pane" aria-label="Message reader">
       <Show when={props.loading && props.message}>
         <div class="reader-switch-status" role="status">
           <span class="sr-only">Loading message…</span>
@@ -140,6 +146,7 @@ export function MessageReader(props: MessageReaderProps) {
         when={!props.loading || props.message}
         fallback={
           <div class="reader-placeholder" role="status" aria-live="polite">
+            <span class="sr-only">Loading message…</span>
             <div class="mobile-reader-bar">
               <button
                 type="button"
@@ -150,7 +157,31 @@ export function MessageReader(props: MessageReaderProps) {
                 <IconBack />
               </button>
             </div>
-            <div class="pane-status">Loading message…</div>
+            <div class="reader-skeleton" aria-hidden="true">
+              <div class="reader-skeleton-toolbar">
+                <span class="skeleton-bar reader-skeleton-btn" />
+                <span class="skeleton-bar reader-skeleton-btn" />
+                <span class="skeleton-bar reader-skeleton-btn" />
+              </div>
+              <div class="reader-skeleton-sheet">
+                <span class="skeleton-bar reader-skeleton-subject" />
+                <div class="reader-skeleton-meta">
+                  <span class="reader-skeleton-avatar" />
+                  <div class="reader-skeleton-sender-stack">
+                    <span class="skeleton-bar reader-skeleton-sender" />
+                    <span class="skeleton-bar reader-skeleton-to" />
+                  </div>
+                  <span class="skeleton-bar reader-skeleton-date" />
+                </div>
+                <div class="reader-skeleton-body">
+                  <span class="skeleton-bar reader-skeleton-line w-full" />
+                  <span class="skeleton-bar reader-skeleton-line w-92" />
+                  <span class="skeleton-bar reader-skeleton-line w-80" />
+                  <span class="skeleton-bar reader-skeleton-line w-96" />
+                  <span class="skeleton-bar reader-skeleton-line w-60" />
+                </div>
+              </div>
+            </div>
           </div>
         }
       >
@@ -181,11 +212,29 @@ export function MessageReader(props: MessageReaderProps) {
             when={props.message}
             fallback={
               <div class="reader-empty">
+                <span class="reader-empty-icon" aria-hidden="true">
+                  <IconMail />
+                </span>
                 <p class="pane-empty-title">Select a message</p>
                 <p class="pane-empty-copy">
                   Choose a message from the list to read its headers, plain text, sandboxed HTML, or
                   attachments.
                 </p>
+                <div class="reader-empty-hints desktop-only" aria-hidden="true">
+                  <span class="reader-empty-hint">
+                    <kbd class="kbd-hint">j</kbd>
+                    <kbd class="kbd-hint">k</kbd>
+                    <span>Navigate</span>
+                  </span>
+                  <span class="reader-empty-hint">
+                    <kbd class="kbd-hint">/</kbd>
+                    <span>Search</span>
+                  </span>
+                  <span class="reader-empty-hint">
+                    <kbd class="kbd-hint">c</kbd>
+                    <span>Compose</span>
+                  </span>
+                </div>
               </div>
             }
           >
@@ -515,6 +564,6 @@ export function MessageReader(props: MessageReaderProps) {
           </Show>
         </Show>
       </Show>
-    </section>
+    </main>
   );
 }

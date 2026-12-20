@@ -875,6 +875,31 @@ export function MessageList(props: MessageListProps) {
                 role="menu"
                 aria-label={`Actions for ${target().subject || "message"}`}
                 style={{ left: `${menu().x}px`, top: `${menu().y}px` }}
+                ref={(el) => {
+                  window.requestAnimationFrame(() => {
+                    el.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+                  });
+                }}
+                onKeyDown={(event) => {
+                  const items = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+                  );
+                  if (!items.length) return;
+                  const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    items[(idx + 1) % items.length]?.focus();
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    items[(idx - 1 + items.length) % items.length]?.focus();
+                  } else if (event.key === "Home") {
+                    event.preventDefault();
+                    items[0]?.focus();
+                  } else if (event.key === "End") {
+                    event.preventDefault();
+                    items[items.length - 1]?.focus();
+                  }
+                }}
               >
                 <div
                   class="alias-context-header"

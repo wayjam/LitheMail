@@ -741,9 +741,9 @@ function AccountAdministration(props: {
     <section class="sp-card" aria-labelledby="settings-accounts-heading">
       <div class="sp-card-header">
         <div class="sp-card-head-text">
-          <h3 id="settings-accounts-heading" class="sp-card-title">
+          <h2 id="settings-accounts-heading" class="sp-card-title">
             Accounts and Invitations
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">Invite additional members and manage account access.</p>
         </div>
       </div>
@@ -801,7 +801,7 @@ function AccountAdministration(props: {
       </Show>
 
       <div class="settings-list-section">
-        <h4 class="settings-subheading">Registered accounts</h4>
+        <h3 class="settings-subheading">Registered accounts</h3>
         <Show when={accountError()}>
           {(message) => (
             <div class="alert-error" role="alert">
@@ -951,9 +951,9 @@ function PasskeySettings(props: { active: boolean; onNotify: SettingsDialogProps
     <section class="sp-card" aria-labelledby="settings-passkeys-heading">
       <div class="sp-card-header">
         <div class="sp-card-head-text">
-          <h3 id="settings-passkeys-heading" class="sp-card-title">
+          <h2 id="settings-passkeys-heading" class="sp-card-title">
             Passkeys
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">
             Sign in with Touch ID, Face ID, or a hardware security key without entering a password
             or TOTP code.
@@ -997,7 +997,7 @@ function PasskeySettings(props: { active: boolean; onNotify: SettingsDialogProps
       </Show>
 
       <div class="settings-list-section">
-        <h4 class="settings-subheading">Registered passkeys</h4>
+        <h3 class="settings-subheading">Registered passkeys</h3>
         <Show when={loading() && !passkeys()}>
           <div class="pane-status" role="status">
             Loading passkeys…
@@ -1124,9 +1124,9 @@ function JmapTokenSettings(props: {
     <section class="sp-card" aria-labelledby="settings-jmap-heading">
       <div class="sp-card-header">
         <div class="sp-card-head-text">
-          <h3 id="settings-jmap-heading" class="sp-card-title">
+          <h2 id="settings-jmap-heading" class="sp-card-title">
             JMAP &amp; App Tokens
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">
             Connect third-party JMAP clients (such as aerc, Twake Mail, or Ltt.rs) using Bearer or
             Basic auth.
@@ -1208,7 +1208,7 @@ function JmapTokenSettings(props: {
       </Show>
 
       <div class="settings-list-section">
-        <h4 class="settings-subheading">Active app tokens</h4>
+        <h3 class="settings-subheading">Active app tokens</h3>
         <Show when={loading() && !tokens()}>
           <div class="pane-status" role="status">
             Loading app tokens…
@@ -1365,9 +1365,9 @@ function MailRulesSettings(props: { active: boolean; onNotify: SettingsDialogPro
     <section class="sp-card" aria-labelledby="settings-rules-heading">
       <div class="sp-card-header">
         <div class="sp-card-head-text">
-          <h3 id="settings-rules-heading" class="sp-card-title">
+          <h2 id="settings-rules-heading" class="sp-card-title">
             Inbound Routing Rules
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">
             Automatically mute notifications, mark read, archive, trash, reject, or trigger an
             external Webhook on incoming mail.
@@ -1515,7 +1515,7 @@ function MailRulesSettings(props: { active: boolean; onNotify: SettingsDialogPro
       </Show>
 
       <div class="settings-list-section">
-        <h4 class="settings-subheading">Active rules</h4>
+        <h3 class="settings-subheading">Active rules</h3>
         <Show when={loading() && !rules()}>
           <div class="pane-status" role="status">
             Loading rules…
@@ -1623,9 +1623,9 @@ function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"] }) {
     <section class="sp-card" aria-labelledby="import-eml-heading">
       <div class="sp-card-header sp-card-header-between">
         <div class="sp-card-head-text">
-          <h3 id="import-eml-heading" class="sp-card-title">
+          <h2 id="import-eml-heading" class="sp-card-title">
             Import .eml Messages
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">Upload up to 20 standard .eml files into your mailbox.</p>
         </div>
         <SegmentedControl<"inbox" | "archive">
@@ -1724,9 +1724,9 @@ function CloudflareRoutingCard(props: {
     <section class="sp-card" aria-labelledby="cf-routing-heading">
       <div class="sp-card-header">
         <div class="sp-card-head-text">
-          <h3 id="cf-routing-heading" class="sp-card-title">
+          <h2 id="cf-routing-heading" class="sp-card-title">
             Cloudflare Email Routing
-          </h3>
+          </h2>
           <p class="sp-card-subtitle">
             Optional automatic verification &amp; catch-all sync when CF_API_TOKEN is configured.
           </p>
@@ -1853,9 +1853,9 @@ function McpSettings(props: {
       <section class="sp-card" aria-labelledby="mcp-connection-heading">
         <div class="sp-card-header sp-card-header-between">
           <div class="sp-card-head-text">
-            <h3 id="mcp-connection-heading" class="sp-card-title">
+            <h2 id="mcp-connection-heading" class="sp-card-title">
               Connection &amp; Authentication
-            </h3>
+            </h2>
             <p class="sp-card-subtitle">
               Connect AI clients to your mailbox over Streamable HTTP using a Bearer App Token.
             </p>
@@ -1900,9 +1900,9 @@ function McpSettings(props: {
       <section class="sp-card" aria-labelledby="mcp-config-heading">
         <div class="sp-card-header sp-card-header-between">
           <div class="sp-card-head-text">
-            <h3 id="mcp-config-heading" class="sp-card-title">
+            <h2 id="mcp-config-heading" class="sp-card-title">
               Client Configuration
-            </h3>
+            </h2>
             <p class="sp-card-subtitle">
               Replace <code>&lt;YOUR_APP_TOKEN&gt;</code> with an App Token generated in Security.
             </p>
@@ -1952,9 +1952,9 @@ function McpSettings(props: {
       <section class="sp-card" aria-labelledby="mcp-tools-heading">
         <div class="sp-card-header">
           <div class="sp-card-head-text">
-            <h3 id="mcp-tools-heading" class="sp-card-title">
+            <h2 id="mcp-tools-heading" class="sp-card-title">
               Available Tools
-            </h3>
+            </h2>
             <p class="sp-card-subtitle">
               Read-and-draft capabilities scoped strictly to your authenticated account.
             </p>
@@ -2472,7 +2472,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         <div class="sp-card-header sp-card-header-between">
           <div class="sp-card-header-left">
             <div class="sp-card-head-text">
-              <h3 class="sp-card-title">Notification Channels</h3>
+              <h2 class="sp-card-title">Notification Channels</h2>
               <p class="sp-card-subtitle">Deliver important emails to your preferred channels.</p>
             </div>
           </div>
@@ -2598,7 +2598,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         <div class="sp-card-header sp-card-header-between">
           <div class="sp-card-header-left">
             <div class="sp-card-head-text">
-              <h3 class="sp-card-title">Recent Deliveries</h3>
+              <h2 class="sp-card-title">Recent Deliveries</h2>
               <p class="sp-card-subtitle">The latest notification delivery results.</p>
             </div>
           </div>
@@ -2936,7 +2936,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     <section class="sp-card">
                       <div class="sp-card-header sp-card-header-between">
                         <div class="sp-card-head-text">
-                          <h3 class="sp-card-title">Catch-all Auto-Capture</h3>
+                          <h2 class="sp-card-title">Catch-all Auto-Capture</h2>
                           <p class="sp-card-subtitle">
                             Automatically create an <code>Auto</code> alias when mail arrives for
                             any unused prefix on your domains.
@@ -2976,7 +2976,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <section class="sp-card">
                     <div class="sp-card-header sp-card-header-between">
                       <div class="sp-card-head-text">
-                        <h3 class="sp-card-title">Temporary Alias Cleanup</h3>
+                        <h2 class="sp-card-title">Temporary Alias Cleanup</h2>
                         <p class="sp-card-subtitle">
                           Optionally purge received messages and R2 attachments after a temporary
                           alias expires.
@@ -3053,7 +3053,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <section class="sp-card">
                     <div class="sp-card-header">
                       <div class="sp-card-head-text">
-                        <h3 class="sp-card-title">Create Email Alias</h3>
+                        <h2 class="sp-card-title">Create Email Alias</h2>
                         <p class="sp-card-subtitle">
                           Active aliases can receive incoming mail and send replies via Resend.
                         </p>
@@ -3066,7 +3066,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     <div class="sp-card-header sp-card-header-between">
                       <div class="sp-card-header-left">
                         <div class="sp-card-head-text">
-                          <h3 class="sp-card-title">Configured Aliases</h3>
+                          <h2 class="sp-card-title">Configured Aliases</h2>
                           <p class="sp-card-subtitle">
                             {enabledAliasesCount()} enabled of {props.addresses.length} total
                             aliases.
@@ -3334,7 +3334,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     <div class="sp-card-header">
                       <div class="sp-card-head-text">
                         <div class="sp-card-title-row">
-                          <h3 class="sp-card-title">Session &amp; Isolation Posture</h3>
+                          <h2 class="sp-card-title">Session &amp; Isolation Posture</h2>
                           <span class="sp-badge-blue">Authenticated</span>
                         </div>
                         <p class="sp-card-subtitle">
@@ -3346,7 +3346,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     <div class="security-rows">
                       <div class="security-row">
                         <div>
-                          <h4 class="settings-subheading">Two-factor session</h4>
+                          <h3 class="settings-subheading">Two-factor session</h3>
                           <p class="security-copy">
                             Your browser session was issued after password and TOTP or recovery-code
                             verification. API requests enforce same-origin checks and no-store cache
@@ -3358,7 +3358,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                       <div class="security-row">
                         <div>
-                          <h4 class="settings-subheading">Recovery codes</h4>
+                          <h3 class="settings-subheading">Recovery codes</h3>
                           <p class="security-copy">
                             {props.recoveryCodesRemaining !== undefined
                               ? `${props.recoveryCodesRemaining} unused one-time recovery codes remain stored as SHA-256 hashes.`
@@ -3369,7 +3369,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                       <div class="security-row">
                         <div>
-                          <h4 class="settings-subheading">HTML email isolation</h4>
+                          <h3 class="settings-subheading">HTML email isolation</h3>
                           <p class="security-copy">
                             Messages default to plain text whenever available. Optional HTML views
                             run inside a zero-permission sandboxed iframe with a Content Security
@@ -3380,7 +3380,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                       <div class="security-row">
                         <div>
-                          <h4 class="settings-subheading">Deep links</h4>
+                          <h3 class="settings-subheading">Deep links</h3>
                           <p class="security-copy">
                             Notification links point to <code>/?mail=&lt;id&gt;</code> and only
                             fetch or open the message after your session is authenticated.
@@ -3411,7 +3411,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <section class="sp-card">
                     <div class="sp-card-header">
                       <div class="sp-card-head-text">
-                        <h3 class="sp-card-title">LitheMail</h3>
+                        <h2 class="sp-card-title">LitheMail</h2>
                         <p class="sp-card-subtitle">
                           Receive mail through Cloudflare Email Routing and send it through Resend
                           or Cloudflare Email Sending.
