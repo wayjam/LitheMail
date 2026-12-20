@@ -29,6 +29,7 @@ export interface MessageListProps {
   selectedAddress: string;
   searchQuery: string;
   activeSearch: string;
+  searching: boolean;
   messages: MailSummary[];
   counts: { total: number; unread: number };
   inboxUnread: number;
@@ -299,6 +300,43 @@ export function MessageList(props: MessageListProps) {
 
   const hasChecked = () => props.checkedIds.size > 0;
   const isSwitching = () => props.loading && props.messages.length > 0;
+  const displaySearchQuery = () => props.searchQuery.trim() || props.activeSearch;
+  const showAliasTag = createMemo(() => props.folder === "inbox" && !props.selectedAddress);
+  const knownAddressSet = createMemo(
+    () => new Set(props.addresses.map((item) => item.address.toLowerCase())),
+  );
+  const hasMultipleDomains = createMemo(() => {
+    const domains = new Set<string>();
+    for (const item of props.addresses) {
+      const at = item.address.lastIndexOf("@");
+      if (at > 0) domains.add(item.address.slice(at + 1).toLowerCase());
+    }
+    return domains.size > 1;
+  });
+
+  function resolveAliasTag(item: MailSummary): { label: string; full: string } | null {
+    const known = knownAddressSet();
+    let full = "";
+    if (known.size > 0) {
+      const fields = [item.to, item.cc, item.bcc];
+      outer: for (const field of fields) {
+        if (!field) continue;
+        for (const part of field.split(/[,;]+/)) {
+          const addr = extractEmailAddress(part);
+          if (addr && known.has(addr.toLowerCase())) {
+            full = addr;
+            break outer;
+          }
+        }
+      }
+    }
+    if (!full && item.to?.trim()) full = extractEmailAddress(item.to);
+    if (!full || !full.includes("@")) return null;
+    const at = full.lastIndexOf("@");
+    const local = at > 0 ? full.slice(0, at) : full;
+    const label = hasMultipleDomains() ? full : local;
+    return { label, full };
+  }
 
   return (
     <section class="list-pane" aria-label={`${heading()} messages`}>
@@ -494,9 +532,11 @@ export function MessageList(props: MessageListProps) {
           props.onSearchSubmit(props.searchQuery);
         }}
       >
-        <InputGroup class="list-search-group">
+        <InputGroup class={["list-search-group", { "is-searching": props.searching }]}>
           <span class="list-search-icon" aria-hidden="true">
-            <IconSearch />
+            <Show when={props.searching} fallback={<IconSearch />}>
+              <span class="search-spinner" />
+            </Show>
           </span>
           <Input
             class="search-input"
@@ -533,6 +573,14 @@ export function MessageList(props: MessageListProps) {
             </InputClear>
           </Show>
         </InputGroup>
+        <Show when={props.searching && displaySearchQuery()}>
+          {(query) => (
+            <div class="list-search-status" role="status" aria-live="polite">
+              <span class="search-status-dot" aria-hidden="true" />
+              <span class="truncate">Searching for “{query()}”…</span>
+            </div>
+          )}
+        </Show>
       </form>
 
       <Show when={props.error}>
@@ -547,9 +595,16 @@ export function MessageList(props: MessageListProps) {
       </Show>
 
       <div class="list-scroll-shell">
-        <Show when={props.loading || props.refreshing}>
-          <div class="list-loading-bar" role="status" aria-live="polite">
-            <span class="sr-only">Loading messages…</span>
+        <Show when={props.loading || props.refreshing || props.searching}>
+          <div
+            class={["list-loading-bar", { "is-searching": props.searching }]}
+            role={props.searching ? undefined : "status"}
+            aria-live={props.searching ? undefined : "polite"}
+            aria-hidden={props.searching ? "true" : undefined}
+          >
+            <Show when={!props.searching}>
+              <span class="sr-only">Loading messages…</span>
+            </Show>
           </div>
         </Show>
 
@@ -558,21 +613,23 @@ export function MessageList(props: MessageListProps) {
           class="list-scroll"
           role="region"
           aria-label="Message list"
-          aria-busy={props.loading || props.loadingMore ? "true" : undefined}
+          aria-busy={props.loading || props.searching || props.loadingMore ? "true" : undefined}
           onScroll={() => {
             if (contextMenu()) setContextMenu(null);
           }}
         >
           <Show
-            when={!props.loading || props.messages.length > 0}
+            when={(!props.loading && !props.searching) || props.messages.length > 0}
             fallback={
               <ul
                 class="message-skeleton-list"
                 role="status"
                 aria-live="polite"
-                aria-label="Loading messages"
+                aria-label={props.searching ? "Searching messages" : "Loading messages"}
               >
-                <span class="sr-only">Loading messages…</span>
+                <span class="sr-only">
+                  {props.searching ? "Searching messages…" : "Loading messages…"}
+                </span>
                 <For each={SKELETON_ROWS}>
                   {() => (
                     <li class="message-skeleton-row" aria-hidden="true">
@@ -725,8 +782,20 @@ export function MessageList(props: MessageListProps) {
                                 </time>
                               </span>
                               <span class="message-subject">{item.subject || "(No subject)"}</span>
-                              <span class="message-preview">
-                                {item.preview || "No preview available."}
+                              <span class="message-row-bottom">
+                                <span class="message-preview">
+                                  {item.preview || "No preview available."}
+                                </span>
+                                <Show when={showAliasTag() ? resolveAliasTag(item) : null}>
+                                  {(tag) => (
+                                    <span
+                                      class="message-alias-tag"
+                                      title={`Delivered to ${tag().full}`}
+                                    >
+                                      {tag().label}
+                                    </span>
+                                  )}
+                                </Show>
                               </span>
                             </span>
                           </button>

@@ -985,6 +985,16 @@ textarea:focus-visible,
   font-weight: 400;
 }
 
+.alias-filter-item.active,
+.alias-filter-item.active .alias-label {
+  font-weight: 700;
+}
+
+.alias-filter-item.active .alias-note,
+.alias-filter-item.active .alias-badges {
+  font-weight: 400;
+}
+
 .alias-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1214,6 +1224,11 @@ textarea:focus-visible,
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
+  transition: border-color 140ms var(--ease-ui);
+}
+
+.list-search-group.is-searching {
+  border-color: color-mix(in srgb, var(--signal-fjord) 45%, var(--border-hairline));
 }
 
 .list-search-icon {
@@ -1224,6 +1239,49 @@ textarea:focus-visible,
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+}
+
+.search-spinner {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--signal-fjord) 22%, transparent);
+  border-top-color: var(--signal-fjord);
+  animation: list-spinner-rotate 680ms linear infinite;
+}
+
+.list-search-status {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+  padding: 0 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  color: var(--fg-secondary);
+  min-width: 0;
+  animation: load-more-reveal 140ms var(--ease-ui) both;
+}
+
+.search-status-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--signal-fjord);
+  animation: search-dot-pulse 900ms var(--ease-ui) infinite alternate;
+}
+
+@keyframes search-dot-pulse {
+  from {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .list-search-kbd {
@@ -1374,6 +1432,10 @@ textarea:focus-visible,
   pointer-events: none;
   background: color-mix(in srgb, var(--signal-fjord) 14%, transparent);
   animation: list-bar-reveal 140ms var(--ease-ui) 80ms backwards;
+}
+
+.list-loading-bar.is-searching {
+  animation: list-bar-reveal 90ms var(--ease-ui) both;
 }
 
 .list-loading-bar::after {
@@ -1637,13 +1699,49 @@ textarea:focus-visible,
   font-weight: 600;
 }
 
+.message-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
 .message-preview {
+  flex: 1;
+  min-width: 0;
   font-size: 0.78125rem;
   line-height: 1.4;
   color: var(--fg-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.message-alias-tag {
+  flex-shrink: 0;
+  max-width: 6.5rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--fg-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-row.unread .message-alias-tag {
+  color: var(--fg-secondary);
+}
+
+.message-row.selected .message-alias-tag {
+  border-color: color-mix(in srgb, var(--signal-fjord) 28%, var(--border-hairline));
+  background: var(--signal-fjord-subtle);
+  color: var(--signal-fjord);
 }
 
 .message-row.selected .message-preview {

@@ -118,6 +118,7 @@ export interface SettingsDialogProps {
   userEmail?: string;
   recoveryCodesRemaining?: number;
   onOpenChange: (open: boolean) => void;
+  onTabChange?: (tab: SettingsTab) => void;
   onAddressesChanged: () => Promise<void>;
   onLogout: () => Promise<void>;
   onNotify: (message: string, kind?: "success" | "error") => void;
@@ -2136,6 +2137,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
     },
   );
 
+  function selectTab(tab: SettingsTab) {
+    setActiveTab(tab);
+    props.onTabChange?.(tab);
+  }
+
   createEffect(
     () => ({ open: props.open, tab: props.initialTab }),
     ({ open, tab }) => {
@@ -2727,7 +2733,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 type="button"
                 class={["sp-nav-item", { "is-active": activeTab() === "aliases" }]}
                 aria-current={activeTab() === "aliases" ? "page" : undefined}
-                onClick={() => setActiveTab("aliases")}
+                onClick={() => selectTab("aliases")}
               >
                 <IconMail />
                 <span>Aliases</span>
@@ -2736,7 +2742,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 type="button"
                 class={["sp-nav-item", { "is-active": activeTab() === "rules" }]}
                 aria-current={activeTab() === "rules" ? "page" : undefined}
-                onClick={() => setActiveTab("rules")}
+                onClick={() => selectTab("rules")}
               >
                 <IconChannels />
                 <span>Rules</span>
@@ -2745,7 +2751,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 type="button"
                 class={["sp-nav-item", { "is-active": activeTab() === "deliveries" }]}
                 aria-current={activeTab() === "deliveries" ? "page" : undefined}
-                onClick={() => setActiveTab("deliveries")}
+                onClick={() => selectTab("deliveries")}
               >
                 <IconSent />
                 <span>Deliveries</span>
@@ -2754,7 +2760,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 type="button"
                 class={["sp-nav-item", { "is-active": activeTab() === "mcp" }]}
                 aria-current={activeTab() === "mcp" ? "page" : undefined}
-                onClick={() => setActiveTab("mcp")}
+                onClick={() => selectTab("mcp")}
               >
                 <IconTerminal />
                 <span>MCP</span>
@@ -2789,7 +2795,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       type="button"
                       class={["sp-nav-subitem", { "is-active": activeTab() === "general" }]}
                       aria-current={activeTab() === "general" ? "page" : undefined}
-                      onClick={() => setActiveTab("general")}
+                      onClick={() => selectTab("general")}
                     >
                       <IconSettings />
                       <span>General</span>
@@ -2798,7 +2804,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       type="button"
                       class={["sp-nav-subitem", { "is-active": activeTab() === "channels" }]}
                       aria-current={activeTab() === "channels" ? "page" : undefined}
-                      onClick={() => setActiveTab("channels")}
+                      onClick={() => selectTab("channels")}
                     >
                       <IconChannels />
                       <span>Channels</span>
@@ -2807,7 +2813,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       type="button"
                       class={["sp-nav-subitem", { "is-active": activeTab() === "security" }]}
                       aria-current={activeTab() === "security" ? "page" : undefined}
-                      onClick={() => setActiveTab("security")}
+                      onClick={() => selectTab("security")}
                     >
                       <IconShield />
                       <span>Security</span>
@@ -2816,7 +2822,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       type="button"
                       class={["sp-nav-subitem", { "is-active": activeTab() === "about" }]}
                       aria-current={activeTab() === "about" ? "page" : undefined}
-                      onClick={() => setActiveTab("about")}
+                      onClick={() => selectTab("about")}
                     >
                       <IconInfo />
                       <span>About</span>
@@ -2876,7 +2882,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     role="tab"
                     aria-selected={activeTab() === tab.id ? "true" : "false"}
                     class={["sp-mobile-tab", { "is-active": activeTab() === tab.id }]}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={() => selectTab(tab.id)}
                   >
                     {tab.label}
                   </button>
