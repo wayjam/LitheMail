@@ -99,22 +99,6 @@ export function formatTotpSecret(secret: string): string {
   return secret.replace(/\s+/g, "").replace(/(.{4})(?=.)/g, "$1 ");
 }
 
-export function readDeepLinkMailId(search: string): string | null {
-  const params = new URLSearchParams(search);
-  const value = params.get("mail")?.trim();
-  return value ? value : null;
-}
-
-export function buildMailUrl(mailId: string | null): string {
-  const url = new URL(window.location.href);
-  if (mailId) {
-    url.searchParams.set("mail", mailId);
-  } else {
-    url.searchParams.delete("mail");
-  }
-  return `${url.pathname}${url.search}${url.hash}`;
-}
-
 /** Prefix an app-relative API or asset path with Vite's configured `BASE_URL`. */
 export function withBasePath(path: string): string {
   const base = import.meta.env.BASE_URL || "/";

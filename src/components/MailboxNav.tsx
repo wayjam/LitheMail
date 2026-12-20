@@ -106,6 +106,7 @@ export function MailboxNav(props: MailboxNavProps) {
   let longPressTimer: number | undefined;
   let longPressStart: { x: number; y: number } | null = null;
   let suppressNextClick = false;
+  let contextTriggerEl: HTMLElement | null = null;
 
   function clearLongPress() {
     if (longPressTimer !== undefined) {
@@ -115,29 +116,36 @@ export function MailboxNav(props: MailboxNavProps) {
     longPressStart = null;
   }
 
-  function openMenuAt(item: AddressItem, clientX: number, clientY: number) {
+  function openMenuAt(
+    item: AddressItem,
+    clientX: number,
+    clientY: number,
+    trigger: HTMLElement | null,
+  ) {
     const menuWidth = 208;
     const menuHeight = 168;
     const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8));
     const y = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 8));
+    contextTriggerEl = trigger;
     setContextMenu({ item, x, y });
   }
 
   function handleAliasContextMenu(event: MouseEvent, item: AddressItem) {
     event.preventDefault();
-    openMenuAt(item, event.clientX, event.clientY);
+    openMenuAt(item, event.clientX, event.clientY, event.currentTarget as HTMLElement);
   }
 
   function handleAliasTouchStart(event: TouchEvent, item: AddressItem) {
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
+    const trigger = event.currentTarget as HTMLElement;
     clearLongPress();
     suppressNextClick = false;
     longPressStart = { x: touch.clientX, y: touch.clientY };
     longPressTimer = window.setTimeout(() => {
       longPressTimer = undefined;
       suppressNextClick = true;
-      openMenuAt(item, touch.clientX, touch.clientY);
+      openMenuAt(item, touch.clientX, touch.clientY, trigger);
     }, LONG_PRESS_MS);
   }
 
@@ -157,6 +165,9 @@ export function MailboxNav(props: MailboxNavProps) {
       if (event.key === "Escape" && contextMenu()) {
         event.preventDefault();
         setContextMenu(null);
+        const trigger = contextTriggerEl;
+        contextTriggerEl = null;
+        trigger?.focus();
       }
     };
     const onResize = () => {

@@ -158,7 +158,7 @@ export function MessageReader(props: MessageReaderProps) {
               </button>
             </div>
             <div class="reader-skeleton" aria-hidden="true">
-              <div class="reader-skeleton-toolbar">
+              <div class="reader-skeleton-toolbar desktop-only">
                 <span class="skeleton-bar reader-skeleton-btn" />
                 <span class="skeleton-bar reader-skeleton-btn" />
                 <span class="skeleton-bar reader-skeleton-btn" />

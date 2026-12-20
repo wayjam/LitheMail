@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  FOLDERS,
+  SETTINGS_TABS,
+  buildRouteUrlForLocation,
+  parseRouteFromLocation,
+} from "../src/router.ts";
 import { findVerificationCode } from "../src/verification-code.ts";
 import { isBulkMail } from "../worker/bulk-mail.ts";
 import { previewOf } from "../worker/preview.ts";
@@ -401,4 +407,76 @@ test("previewOf: handles unclosed style/comment/tag safely and enforces 240 char
   );
   assert.equal(previewOf({ text: "", html: "<p>Hello</p><div class='x" }), "Hello");
   assert.equal(previewOf({ text: "a".repeat(300), html: "" }).length, 240);
+});
+
+const ROUTE_MAIL_IDS = [null, "msg-123", "id/with/slash", "msg with space", "a+b=c&d", "café-é"];
+const ROUTE_ADDRESSES = ["", "work@example.com", "shop+tag@other.example.com"];
+const ROUTE_QUERIES = ["", "invoice", "中文 搜索", "a&b=c"];
+const ROUTE_BASE_URLS = ["/", "/mail/", "./"];
+
+forAll(
+  "router: parseRouteFromLocation round-trips buildRouteUrlForLocation across base URLs",
+  300,
+  (rng) => {
+    const baseUrl = pick(rng, ROUTE_BASE_URLS);
+    const settingsOpen = rng() > 0.78;
+    const state = settingsOpen
+      ? {
+          folder: "inbox",
+          mailId: null,
+          settingsOpen: true,
+          settingsTab: pick(rng, SETTINGS_TABS),
+          address: "",
+          query: "",
+          unreadOnly: false,
+        }
+      : {
+          folder: pick(rng, FOLDERS),
+          mailId: pick(rng, ROUTE_MAIL_IDS),
+          settingsOpen: false,
+          settingsTab: "general",
+          address: pick(rng, ROUTE_ADDRESSES),
+          query: pick(rng, ROUTE_QUERIES),
+          unreadOnly: rng() > 0.5,
+        };
+    const originLoc =
+      baseUrl === "./"
+        ? { pathname: "/demo/index.html", search: "?keep=1", hash: "" }
+        : { pathname: baseUrl, search: "", hash: "" };
+    return { baseUrl, state, originLoc };
+  },
+  ({ baseUrl, state, originLoc }) => {
+    const built = buildRouteUrlForLocation(state, originLoc, baseUrl);
+    const parsedUrl = new URL(built, "https://lithemail.example");
+    const parsed = parseRouteFromLocation(
+      { pathname: parsedUrl.pathname, search: parsedUrl.search, hash: parsedUrl.hash },
+      baseUrl,
+    );
+    assert.deepEqual(parsed, state);
+  },
+);
+
+test("router: hash mode reads legacy ?mail= on initial load and strips it on navigation", () => {
+  const initialLoc = { pathname: "/demo/", search: "?mail=legacy-42&keep=1", hash: "" };
+  const initial = parseRouteFromLocation(initialLoc, "./");
+  assert.equal(initial.folder, "inbox");
+  assert.equal(initial.mailId, "legacy-42");
+
+  const nextUrl = buildRouteUrlForLocation({ ...initial, mailId: null }, initialLoc, "./");
+  assert.equal(nextUrl, "/demo/?keep=1#/inbox");
+
+  const afterUrl = new URL(nextUrl, "https://lithemail.example");
+  const after = parseRouteFromLocation(
+    { pathname: afterUrl.pathname, search: afterUrl.search, hash: afterUrl.hash },
+    "./",
+  );
+  assert.equal(after.folder, "inbox");
+  assert.equal(after.mailId, null);
+
+  const directHash = parseRouteFromLocation(
+    { pathname: "/demo/", search: "?mail=stale", hash: "#/sent" },
+    "./",
+  );
+  assert.equal(directHash.folder, "sent");
+  assert.equal(directHash.mailId, null);
 });

@@ -15,7 +15,7 @@ import {
   ToastTitle,
   createToaster,
 } from "@ui-sdk/solid/toast";
-import { Errored, Show, createMemo, createSignal, lazy, onSettled } from "solid-js";
+import { Errored, Show, createEffect, createMemo, createSignal, lazy, onSettled } from "solid-js";
 import {
   ApiError,
   batchMarkRead,
@@ -46,7 +46,13 @@ const SettingsDialog = lazy(() =>
   import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
 import { buildReplyQuote, buildReplySubject, extractEmailAddress, withBasePath } from "./format";
-import { type AppRouteState, isFolder, parseCurrentRoute, syncRouteUrl } from "./router";
+import {
+  type AppRouteState,
+  isFolder,
+  parseCurrentRoute,
+  resetRouteUrl,
+  syncRouteUrl,
+} from "./router";
 import type {
   AddressItem,
   AuthPhase,
@@ -59,6 +65,14 @@ import type {
   SettingsTab,
 } from "./types";
 import { isSplitDesktop, transitionMailClose, transitionMailOpen } from "./view-transition";
+
+const FOLDER_TITLES: Record<Folder, string> = {
+  inbox: "Inbox",
+  drafts: "Drafts",
+  sent: "Sent",
+  archive: "Archive",
+  trash: "Trash",
+};
 
 const SEARCH_DEBOUNCE_MS = 250;
 const BACKGROUND_REFRESH_MS = 30_000;
@@ -144,13 +158,14 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   const [settingsTab, setSettingsTab] = createSignal<SettingsTab>(initialRoute.settingsTab);
 
   function currentRouteState(overrides: Partial<AppRouteState> = {}): AppRouteState {
+    const fallbackQuery = searchPending() ? searchInput().trim() : searchQuery();
     return {
       folder: overrides.folder ?? folder(),
       mailId: overrides.mailId !== undefined ? overrides.mailId : selectedId(),
       settingsOpen: overrides.settingsOpen ?? settingsOpen(),
       settingsTab: overrides.settingsTab ?? settingsTab(),
       address: overrides.address ?? selectedAddress(),
-      query: overrides.query ?? searchQuery(),
+      query: overrides.query ?? fallbackQuery,
       unreadOnly: overrides.unreadOnly ?? unreadOnly(),
     };
   }
@@ -169,6 +184,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   let disposed = false;
   let viewSeq = 0;
   let detailRequestSeq = 0;
+  let readerPushedByUi = false;
+  let settingsPushedByUi = false;
   let refreshInFlight = false;
   let lastRefreshAt = 0;
   let searchTimer: number | undefined;
@@ -338,7 +355,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       setTempPurgeGraceSeconds(response.tempPurgeGraceSeconds ?? 86400);
       const currentFilter = selectedAddress();
       if (currentFilter && !response.addresses.some((item) => item.address === currentFilter)) {
+        readerPushedByUi = false;
         setSelectedAddress("");
+        commitRoute({ address: "" }, "replace");
+        void loadMessages({ address: "" });
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return;
@@ -481,7 +501,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
-  async function openMessage(id: string, options: { syncUrl?: boolean; animate?: boolean } = {}) {
+  async function openMessage(
+    id: string,
+    options: { syncUrl?: boolean; animate?: boolean; syncFolder?: boolean } = {},
+  ) {
     const prevSelectedId = selectedId();
     const isSameSelection = prevSelectedId === id && !readerError();
     const seq = ++detailRequestSeq;
@@ -491,7 +514,12 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       (prevSelectedId === null || !isSplitDesktop());
 
     if (options.syncUrl !== false) {
-      commitRoute({ mailId: id, settingsOpen: false }, "push");
+      if (prevSelectedId === null) {
+        readerPushedByUi = true;
+        commitRoute({ mailId: id, settingsOpen: false }, "push");
+      } else {
+        commitRoute({ mailId: id, settingsOpen: false }, "replace");
+      }
     }
 
     const detailPromise = getMailDetail(id);
@@ -527,6 +555,13 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         setActiveMessage(detail);
       }
       setReaderLoading(false);
+
+      if (options.syncFolder && detail.folder !== folder()) {
+        readerPushedByUi = false;
+        setFolder(detail.folder);
+        commitRoute({ folder: detail.folder, mailId: detail.id }, "replace");
+        void loadMessages({ folder: detail.folder });
+      }
 
       const summaryUnread = messages().find((item) => item.id === id)?.unread ?? false;
       if (detail.unread || summaryUnread) {
@@ -574,7 +609,12 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       applyClose();
     }
     if (options.syncUrl !== false) {
-      commitRoute({ mailId: null }, "replace");
+      if (readerPushedByUi) {
+        readerPushedByUi = false;
+        window.history.back();
+      } else {
+        commitRoute({ mailId: null }, "replace");
+      }
     }
   }
 
@@ -582,6 +622,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     setDrawerOpen(false);
     setCheckedIds(new Set<string>());
     setSettingsOpen(false);
+    readerPushedByUi = false;
     if (nextFolder === folder()) {
       commitRoute({ folder: nextFolder, mailId: selectedId(), settingsOpen: false }, "replace");
       void refreshMessages({ silent: false });
@@ -596,6 +637,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   function handleSelectAddress(nextAddress: string) {
     setDrawerOpen(false);
     setSettingsOpen(false);
+    readerPushedByUi = false;
     if (nextAddress === selectedAddress()) return;
     setSelectedAddress(nextAddress);
     closeMessage({ animate: false, syncUrl: false });
@@ -605,8 +647,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
   function handleToggleUnread() {
     const next = !unreadOnly();
+    readerPushedByUi = false;
     setUnreadOnly(next);
-    setMessages([]);
     commitRoute({ unreadOnly: next }, "replace");
     void loadMessages({ unreadOnly: next });
   }
@@ -614,6 +656,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   function applySearch(raw: string) {
     const normalized = raw.trim();
     if (normalized === searchQuery()) return;
+    readerPushedByUi = false;
     setSearchQuery(normalized);
     closeMessage({ syncUrl: false });
     commitRoute({ query: normalized, mailId: null }, "replace");
@@ -624,10 +667,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     setSearchInput(next);
     clearSearchTimer();
     const normalized = next.trim();
-    commitRoute(
-      { query: normalized, mailId: normalized !== searchQuery() ? null : selectedId() },
-      "replace",
-    );
+    commitRoute({ query: normalized }, "replace");
     if (normalized === "" && searchQuery() !== "") {
       applySearch("");
       return;
@@ -761,7 +801,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   function openReplyCompose(message: MailDetail) {
     const isSent = message.originalFolder === "sent";
     setComposeDraft({
-      from: preferredSenderAlias(isSent ? message.from : message.to),
+      from: preferredSenderAlias(isSent ? message.from : message.alias || message.to),
       to: isSent ? message.to : extractEmailAddress(message.from),
       subject: buildReplySubject(message.subject),
       text: buildReplyQuote(message),
@@ -771,10 +811,11 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   }
 
   function openForwardCompose(message: MailDetail) {
+    const isSent = message.originalFolder === "sent";
     const body = message.text?.trim() || "";
     const header = `---------- Forwarded message ---------\nFrom: ${message.from}\nDate: ${message.date}\nSubject: ${message.subject}\nTo: ${message.to}\n\n`;
     setComposeDraft({
-      from: preferredSenderAlias(message.to),
+      from: preferredSenderAlias(isSent ? message.from : message.alias || message.to),
       to: "",
       subject: message.subject.toLowerCase().startsWith("fwd:")
         ? message.subject
@@ -963,6 +1004,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
   function openSettings(tab: SettingsTab = "general") {
     setDrawerOpen(false);
+    readerPushedByUi = false;
+    settingsPushedByUi = true;
     setSettingsTab(tab);
     setSettingsOpen(true);
     commitRoute({ settingsOpen: true, settingsTab: tab }, "push");
@@ -1031,6 +1074,38 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
+  createEffect(
+    () => {
+      const open = settingsOpen();
+      const id = selectedId();
+      const active = activeMessage();
+      return {
+        open,
+        id,
+        subject: active?.id === id ? active.subject : null,
+        query: searchQuery(),
+        currentFolder: folder(),
+        unread: inboxUnread(),
+      };
+    },
+    ({ open, id, subject, query, currentFolder, unread }) => {
+      if (open) {
+        document.title = "Settings · LitheMail";
+        return;
+      }
+      if (id && subject !== null) {
+        document.title = `${subject || "(No subject)"} · LitheMail`;
+        return;
+      }
+      const folderLabel = FOLDER_TITLES[currentFolder];
+      if (query) {
+        document.title = `“${query}” · ${folderLabel} · LitheMail`;
+        return;
+      }
+      document.title = `${currentFolder === "inbox" && unread > 0 ? `(${unread}) ` : ""}${folderLabel} · LitheMail`;
+    },
+  );
+
   onSettled(() => {
     disposed = false;
     void loadSessionRole();
@@ -1041,10 +1116,12 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     commitRoute({ mailId: deepLinkId }, "replace");
     if (deepLinkId) {
       props.onConsumeInitialMailId();
-      void openMessage(deepLinkId, { syncUrl: false, animate: false });
+      void openMessage(deepLinkId, { syncUrl: false, animate: false, syncFolder: true });
     }
 
     const onPopState = () => {
+      readerPushedByUi = false;
+      settingsPushedByUi = false;
       const next = parseCurrentRoute();
       if (next.settingsOpen) {
         setSettingsTab(next.settingsTab);
@@ -1114,6 +1191,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (composeOpen() || settingsOpen() || drawerOpen()) return;
+      if (document.querySelector('[role="menu"]')) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -1156,8 +1234,17 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         const searchEl = document.querySelector<HTMLInputElement>(".search-input");
         if (searchEl) {
           event.preventDefault();
-          searchEl.focus();
-          searchEl.select();
+          if (searchEl.offsetParent === null) {
+            document.querySelector<HTMLButtonElement>("[data-mobile-search-toggle]")?.click();
+            window.requestAnimationFrame(() => {
+              const revealed = document.querySelector<HTMLInputElement>(".search-input");
+              revealed?.focus();
+              revealed?.select();
+            });
+          } else {
+            searchEl.focus();
+            searchEl.select();
+          }
         }
         return;
       }
@@ -1191,6 +1278,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
     return () => {
       disposed = true;
+      document.title = "LitheMail";
       clearSearchTimer();
       closeRealtime();
       window.clearInterval(intervalId);
@@ -1236,6 +1324,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         unreadOnly={unreadOnly()}
         onToggleUnread={handleToggleUnread}
         addresses={addresses()}
+        domain={domain()}
+        domains={domains()}
         messages={messages()}
         selectedId={selectedId()}
         checkedIds={checkedIds()}
@@ -1355,8 +1445,17 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
           userEmail={userEmail()}
           recoveryCodesRemaining={recoveryCodesRemaining()}
           onOpenChange={(next) => {
-            setSettingsOpen(next);
-            commitRoute({ settingsOpen: next }, "push");
+            if (!next) {
+              setSettingsOpen(false);
+              if (settingsPushedByUi) {
+                settingsPushedByUi = false;
+                window.history.back();
+              } else {
+                commitRoute({ settingsOpen: false }, "replace");
+              }
+            } else {
+              setSettingsOpen(true);
+            }
           }}
           onTabChange={(tab) => {
             setSettingsTab(tab);
@@ -1463,7 +1562,9 @@ export function App() {
             initialMailId={pendingMailId()}
             onConsumeInitialMailId={() => setPendingMailId(null)}
             onSignedOut={(message) => {
-              setPendingMailId(parseCurrentRoute().mailId);
+              setPendingMailId(null);
+              resetRouteUrl();
+              document.title = "LitheMail";
               setAuthPhase({ kind: "login", error: message ?? null });
             }}
             onNotify={notify}

@@ -12,6 +12,14 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   "about",
 ];
 
+const ROUTE_QUERY_KEYS = ["mail", "address", "q", "unread"] as const;
+
+export interface LocationLike {
+  pathname: string;
+  search: string;
+  hash: string;
+}
+
 export interface AppRouteState {
   folder: Folder;
   mailId: string | null;
@@ -30,52 +38,68 @@ export function isSettingsTab(value: unknown): value is SettingsTab {
   return typeof value === "string" && (SETTINGS_TABS as readonly string[]).includes(value);
 }
 
-function getBasePrefix(): string {
-  const raw = import.meta.env.BASE_URL || "/";
-  if (raw.startsWith(".")) return "";
-  const withLead = raw.startsWith("/") ? raw : `/${raw}`;
+function getConfiguredBaseUrl(): string {
+  return (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL || "/";
+}
+
+function usesHashRouting(baseUrl: string): boolean {
+  return baseUrl.startsWith(".");
+}
+
+function getBasePrefix(baseUrl: string): string {
+  if (usesHashRouting(baseUrl)) return "";
+  const withLead = baseUrl.startsWith("/") ? baseUrl : `/${baseUrl}`;
   return withLead.endsWith("/") ? withLead.slice(0, -1) : withLead;
 }
 
-function usesHashRouting(): boolean {
-  const raw = import.meta.env.BASE_URL || "/";
-  return raw.startsWith(".");
-}
-
-function stripBasePrefix(pathname: string): string {
-  const prefix = getBasePrefix();
+function stripBasePrefix(pathname: string, baseUrl: string): string {
+  const prefix = getBasePrefix(baseUrl);
   if (!prefix) return pathname || "/";
   if (pathname === prefix) return "/";
   if (pathname.startsWith(`${prefix}/`)) return pathname.slice(prefix.length);
   return pathname || "/";
 }
 
-function getRouteParts(): { pathname: string; search: string } {
-  if (usesHashRouting()) {
-    const rawHash = window.location.hash.replace(/^#/, "");
-    if (!rawHash) return { pathname: "/", search: window.location.search };
+function getRouteParts(loc: LocationLike, baseUrl: string): { pathname: string; search: string } {
+  if (usesHashRouting(baseUrl)) {
+    const rawHash = loc.hash.replace(/^#/, "");
+    if (!rawHash || rawHash === "/") {
+      return { pathname: "/", search: loc.search };
+    }
     const qIndex = rawHash.indexOf("?");
     if (qIndex === -1) {
       return {
         pathname: rawHash.startsWith("/") ? rawHash : `/${rawHash}`,
-        search: window.location.search,
+        search: "",
       };
     }
+    const hashPath = rawHash.slice(0, qIndex);
     return {
-      pathname: rawHash.slice(0, qIndex).startsWith("/")
-        ? rawHash.slice(0, qIndex)
-        : `/${rawHash.slice(0, qIndex)}`,
+      pathname: hashPath.startsWith("/") ? hashPath : `/${hashPath}`,
       search: rawHash.slice(qIndex),
     };
   }
   return {
-    pathname: stripBasePrefix(window.location.pathname),
-    search: window.location.search,
+    pathname: stripBasePrefix(loc.pathname, baseUrl),
+    search: loc.search,
   };
 }
 
-export function parseCurrentRoute(): AppRouteState {
-  const { pathname, search } = getRouteParts();
+function stripRouteQueryParams(search: string): string {
+  if (!search) return "";
+  const params = new URLSearchParams(search);
+  for (const key of ROUTE_QUERY_KEYS) {
+    params.delete(key);
+  }
+  const rest = params.toString();
+  return rest ? `?${rest}` : "";
+}
+
+export function parseRouteFromLocation(
+  loc: LocationLike,
+  baseUrl: string = getConfiguredBaseUrl(),
+): AppRouteState {
+  const { pathname, search } = getRouteParts(loc, baseUrl);
   const params = new URLSearchParams(search);
   const legacyMailId = params.get("mail")?.trim() || null;
   const address = params.get("address")?.trim() || "";
@@ -130,27 +154,41 @@ export function parseCurrentRoute(): AppRouteState {
   };
 }
 
+export function parseCurrentRoute(): AppRouteState {
+  return parseRouteFromLocation(window.location);
+}
+
 export function buildRoutePath(state: AppRouteState): string {
   if (state.settingsOpen) {
     return `/settings/${state.settingsTab}`;
   }
-  const base = state.mailId
-    ? `/${state.folder}/${encodeURIComponent(state.mailId)}`
-    : `/${state.folder}`;
+  const mailId = state.mailId?.trim() || "";
+  const address = state.address.trim();
+  const query = state.query.trim();
+  const base = mailId ? `/${state.folder}/${encodeURIComponent(mailId)}` : `/${state.folder}`;
   const params = new URLSearchParams();
-  if (state.address) params.set("address", state.address);
-  if (state.query) params.set("q", state.query);
+  if (address) params.set("address", address);
+  if (query) params.set("q", query);
   if (state.unreadOnly) params.set("unread", "1");
   const qs = params.toString();
   return qs ? `${base}?${qs}` : base;
 }
 
-export function buildRouteUrl(state: AppRouteState): string {
+export function buildRouteUrlForLocation(
+  state: AppRouteState,
+  loc: LocationLike,
+  baseUrl: string = getConfiguredBaseUrl(),
+): string {
   const path = buildRoutePath(state);
-  if (usesHashRouting()) {
-    return `${window.location.pathname}${window.location.search}#${path}`;
+  if (usesHashRouting(baseUrl)) {
+    const cleanSearch = stripRouteQueryParams(loc.search);
+    return `${loc.pathname}${cleanSearch}#${path}`;
   }
-  return `${getBasePrefix()}${path}`;
+  return `${getBasePrefix(baseUrl)}${path}`;
+}
+
+export function buildRouteUrl(state: AppRouteState): string {
+  return buildRouteUrlForLocation(state, window.location);
 }
 
 export function syncRouteUrl(state: AppRouteState, mode: "push" | "replace" = "push"): void {
@@ -162,4 +200,14 @@ export function syncRouteUrl(state: AppRouteState, mode: "push" | "replace" = "p
   } else {
     window.history.pushState({}, "", nextUrl);
   }
+}
+
+export function resetRouteUrl(): void {
+  const baseUrl = getConfiguredBaseUrl();
+  const nextUrl = usesHashRouting(baseUrl)
+    ? `${window.location.pathname}${stripRouteQueryParams(window.location.search)}#/`
+    : `${getBasePrefix(baseUrl)}/`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextUrl === currentUrl) return;
+  window.history.replaceState({}, "", nextUrl);
 }

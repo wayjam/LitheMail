@@ -36,6 +36,8 @@ export interface MessageListProps {
   unreadOnly: boolean;
   onToggleUnread: () => void;
   addresses: AddressItem[];
+  domain?: string;
+  domains?: string[];
   selectedId: string | null;
   checkedIds: ReadonlySet<string>;
   loading: boolean;
@@ -89,7 +91,9 @@ const FOLDER_META: Record<Folder, { label: string; emptyCopy: string }> = {
 };
 
 export function MessageList(props: MessageListProps) {
-  const [searchOpen, setSearchOpen] = createSignal(false);
+  const [searchOpen, setSearchOpen] = createSignal(
+    Boolean(props.searchQuery || props.activeSearch),
+  );
   const [contextMenu, setContextMenu] = createSignal<{
     item: MailSummary;
     x: number;
@@ -108,6 +112,8 @@ export function MessageList(props: MessageListProps) {
   let longPressTimer: number | undefined;
   let longPressStart: { x: number; y: number } | null = null;
   let suppressNextClick = false;
+  let contextTriggerEl: HTMLElement | null = null;
+  let searchFormEl: HTMLFormElement | undefined;
   let prevViewKey = "";
   let pendingViewEnter = false;
   let enterTimer: number | undefined;
@@ -221,29 +227,43 @@ export function MessageList(props: MessageListProps) {
     },
   );
 
-  function openMenuAt(item: MailSummary, clientX: number, clientY: number) {
+  createEffect(
+    () => Boolean(props.searchQuery || props.activeSearch),
+    (hasQuery) => {
+      if (hasQuery) setSearchOpen(true);
+    },
+  );
+
+  function openMenuAt(
+    item: MailSummary,
+    clientX: number,
+    clientY: number,
+    trigger: HTMLElement | null,
+  ) {
     const menuWidth = 216;
     const menuHeight = 224;
     const x = Math.max(8, Math.min(clientX, window.innerWidth - menuWidth - 8));
     const y = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 8));
+    contextTriggerEl = trigger;
     setContextMenu({ item, x, y });
   }
 
   function handleMessageContextMenu(event: MouseEvent, item: MailSummary) {
     event.preventDefault();
-    openMenuAt(item, event.clientX, event.clientY);
+    openMenuAt(item, event.clientX, event.clientY, event.currentTarget as HTMLElement);
   }
 
   function handleMessageTouchStart(event: TouchEvent, item: MailSummary) {
     if (event.touches.length !== 1) return;
     const touch = event.touches[0];
+    const trigger = event.currentTarget as HTMLElement;
     clearLongPress();
     suppressNextClick = false;
     longPressStart = { x: touch.clientX, y: touch.clientY };
     longPressTimer = window.setTimeout(() => {
       longPressTimer = undefined;
       suppressNextClick = true;
-      openMenuAt(item, touch.clientX, touch.clientY);
+      openMenuAt(item, touch.clientX, touch.clientY, trigger);
     }, LONG_PRESS_MS);
   }
 
@@ -276,6 +296,9 @@ export function MessageList(props: MessageListProps) {
       if (event.key === "Escape" && contextMenu()) {
         event.preventDefault();
         setContextMenu(null);
+        const trigger = contextTriggerEl;
+        contextTriggerEl = null;
+        trigger?.focus();
       }
     };
     const onResize = () => {
@@ -305,36 +328,52 @@ export function MessageList(props: MessageListProps) {
   const knownAddressSet = createMemo(
     () => new Set(props.addresses.map((item) => item.address.toLowerCase())),
   );
-  const hasMultipleDomains = createMemo(() => {
+  const ownDomains = createMemo(() => {
     const domains = new Set<string>();
+    if (props.domain) domains.add(props.domain.toLowerCase());
+    for (const d of props.domains ?? []) {
+      if (d) domains.add(d.toLowerCase());
+    }
     for (const item of props.addresses) {
       const at = item.address.lastIndexOf("@");
       if (at > 0) domains.add(item.address.slice(at + 1).toLowerCase());
     }
-    return domains.size > 1;
+    return domains;
   });
+  const hasMultipleDomains = createMemo(() => ownDomains().size > 1);
 
   function resolveAliasTag(item: MailSummary): { label: string; full: string } | null {
-    const known = knownAddressSet();
-    let full = "";
-    if (known.size > 0) {
-      const fields = [item.to, item.cc, item.bcc];
-      outer: for (const field of fields) {
-        if (!field) continue;
-        for (const part of field.split(/[,;]+/)) {
-          const addr = extractEmailAddress(part);
-          if (addr && known.has(addr.toLowerCase())) {
-            full = addr;
-            break outer;
+    let full = item.alias?.trim() || "";
+    if (!full || !full.includes("@")) {
+      full = "";
+      const known = knownAddressSet();
+      if (known.size > 0) {
+        const fields = [item.to, item.cc, item.bcc];
+        outer: for (const field of fields) {
+          if (!field) continue;
+          for (const part of field.split(/[,;]+/)) {
+            const addr = extractEmailAddress(part);
+            if (addr && known.has(addr.toLowerCase())) {
+              full = addr;
+              break outer;
+            }
           }
         }
       }
     }
-    if (!full && item.to?.trim()) full = extractEmailAddress(item.to);
+    if (!full && item.to?.trim()) {
+      const candidate = extractEmailAddress(item.to);
+      const at = candidate.lastIndexOf("@");
+      const candidateDomain = at > 0 ? candidate.slice(at + 1).toLowerCase() : "";
+      if (candidateDomain && ownDomains().has(candidateDomain)) {
+        full = candidate;
+      }
+    }
     if (!full || !full.includes("@")) return null;
     const at = full.lastIndexOf("@");
     const local = at > 0 ? full.slice(0, at) : full;
-    const label = hasMultipleDomains() ? full : local;
+    const fullDomain = at > 0 ? full.slice(at + 1).toLowerCase() : "";
+    const label = !hasMultipleDomains() && ownDomains().has(fullDomain) ? local : full;
     return { label, full };
   }
 
@@ -363,9 +402,22 @@ export function MessageList(props: MessageListProps) {
           <button
             type="button"
             class="ghost-icon-btn"
+            data-mobile-search-toggle
             aria-label={searchOpen() ? "Hide search" : "Search messages"}
             aria-expanded={searchOpen() ? "true" : "false"}
-            onClick={() => setSearchOpen((open) => !open)}
+            onClick={() => {
+              if (searchOpen()) {
+                if (props.searchQuery || props.activeSearch) {
+                  props.onClearSearch();
+                }
+                setSearchOpen(false);
+              } else {
+                setSearchOpen(true);
+                window.requestAnimationFrame(() => {
+                  searchFormEl?.querySelector<HTMLInputElement>(".search-input")?.focus();
+                });
+              }
+            }}
           >
             <IconSearch />
           </button>
@@ -525,7 +577,10 @@ export function MessageList(props: MessageListProps) {
       </Show>
 
       <form
-        class={`list-search ${searchOpen() || Boolean(props.activeSearch) ? "is-open" : ""}`}
+        ref={(el) => {
+          searchFormEl = el;
+        }}
+        class={`list-search ${searchOpen() || Boolean(props.searchQuery) || Boolean(props.activeSearch) ? "is-open" : ""}`}
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
@@ -598,14 +653,8 @@ export function MessageList(props: MessageListProps) {
         <Show when={props.loading || props.refreshing || props.searching}>
           <div
             class={["list-loading-bar", { "is-searching": props.searching }]}
-            role={props.searching ? undefined : "status"}
-            aria-live={props.searching ? undefined : "polite"}
-            aria-hidden={props.searching ? "true" : undefined}
-          >
-            <Show when={!props.searching}>
-              <span class="sr-only">Loading messages…</span>
-            </Show>
-          </div>
+            aria-hidden="true"
+          />
         </Show>
 
         <div
@@ -623,13 +672,14 @@ export function MessageList(props: MessageListProps) {
             fallback={
               <ul
                 class="message-skeleton-list"
-                role="status"
-                aria-live="polite"
-                aria-label={props.searching ? "Searching messages" : "Loading messages"}
+                role={props.searching ? undefined : "status"}
+                aria-live={props.searching ? undefined : "polite"}
+                aria-label={props.searching ? undefined : "Loading messages"}
+                aria-hidden={props.searching ? "true" : undefined}
               >
-                <span class="sr-only">
-                  {props.searching ? "Searching messages…" : "Loading messages…"}
-                </span>
+                <Show when={!props.searching}>
+                  <span class="sr-only">Loading messages…</span>
+                </Show>
                 <For each={SKELETON_ROWS}>
                   {() => (
                     <li class="message-skeleton-row" aria-hidden="true">
@@ -676,6 +726,13 @@ export function MessageList(props: MessageListProps) {
                                   ? `No ${heading().toLowerCase()} messages match ${props.selectedAddress}.`
                                   : FOLDER_META[props.folder].emptyCopy}
                               </p>
+                              <Show when={props.selectedAddress}>
+                                <div class="pane-empty-actions">
+                                  <Button type="button" onClick={() => props.onSelectAddress("")}>
+                                    Show all addresses
+                                  </Button>
+                                </div>
+                              </Show>
                             </>
                           }
                         >
@@ -698,10 +755,22 @@ export function MessageList(props: MessageListProps) {
                       <p class="pane-empty-title">
                         {props.activeSearch ? "No matching unread messages" : "No unread messages"}
                       </p>
+                      <Show when={props.activeSearch}>
+                        {(query) => (
+                          <p class="pane-empty-copy">
+                            No unread {heading().toLowerCase()} messages match “{query()}”.
+                          </p>
+                        )}
+                      </Show>
                       <div class="pane-empty-actions">
                         <Button type="button" onClick={props.onToggleUnread}>
                           Clear unread filter
                         </Button>
+                        <Show when={props.activeSearch}>
+                          <Button type="button" onClick={() => props.onClearSearch()}>
+                            Clear search
+                          </Button>
+                        </Show>
                       </div>
                     </Show>
                   </div>

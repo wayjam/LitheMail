@@ -2038,6 +2038,11 @@ textarea:focus-visible,
 
 .pane-empty-actions {
   margin-top: 0.875rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .pane-error {
@@ -2130,8 +2135,8 @@ textarea:focus-visible,
 }
 
 .reader-skeleton-toolbar {
-  height: 3.125rem;
-  padding: 0 1.25rem;
+  height: 3rem;
+  padding: 0 1rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;

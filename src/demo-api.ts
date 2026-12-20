@@ -98,6 +98,7 @@ const attachmentContent = new Map<string, { name: string; type: string; body: st
 const demoMessages: MailDetail[] = [
   {
     id: "demo-1",
+    alias: `shop-k8m2@${DEMO_DOMAIN}`,
     from: "GitHub <notifications@github.com>",
     to: `shop-k8m2@${DEMO_DOMAIN}`,
     subject: "Your GitHub verification code: 482910",
@@ -113,6 +114,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-2",
+    alias: `hello@${DEMO_DOMAIN}`,
     from: "LitheMail Team <team@lithemail.dev>",
     to: `hello@${DEMO_DOMAIN}`,
     subject: "Welcome to LitheMail Demo",
@@ -128,6 +130,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-3",
+    alias: `newsletter-auto@${DEMO_DOMAIN}`,
     from: "Barista Weekly <news@barista.example>",
     to: `newsletter-auto@${DEMO_DOMAIN}`,
     subject: "Your weekly coffee digest",
@@ -144,6 +147,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-4",
+    alias: `work@${DEMO_DOMAIN}`,
     from: "Analytics Reports <reports@foolabs.dev>",
     to: `work@${DEMO_DOMAIN}`,
     subject: "Monthly usage report",
@@ -159,6 +163,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-5",
+    alias: `work@${DEMO_DOMAIN}`,
     from: "Stripe <receipts@stripe.com>",
     to: `work@${DEMO_DOMAIN}`,
     subject: "Your invoice for November is ready",
@@ -174,6 +179,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-6",
+    alias: `hello@${DEMO_DOMAIN}`,
     from: `hello@${DEMO_DOMAIN}`,
     to: "partner@example.org",
     cc: `work@${DEMO_DOMAIN}`,
@@ -190,6 +196,7 @@ const demoMessages: MailDetail[] = [
   },
   {
     id: "demo-7",
+    alias: `hello@${DEMO_DOMAIN}`,
     from: "Notifications <alerts@example.org>",
     to: `hello@${DEMO_DOMAIN}`,
     subject: "Old migration notice",
@@ -519,6 +526,7 @@ export async function importEmlFiles(
   for (const file of files) {
     demoMessages.unshift({
       id: `demo-${++seq}`,
+      alias: `hello@${DEMO_DOMAIN}`,
       from: "Imported Message <import@example.org>",
       to: `hello@${DEMO_DOMAIN}`,
       subject: file.name.replace(/\.eml$/i, ""),
@@ -658,6 +666,7 @@ export async function saveDraft(params: {
   if (params.id) {
     const existing = demoMessages.find((m) => m.id === params.id);
     if (existing) {
+      existing.alias = params.from;
       existing.from = params.from;
       existing.to = params.to;
       existing.cc = params.cc;
@@ -671,6 +680,7 @@ export async function saveDraft(params: {
   const id = `demo-draft-${++seq}`;
   demoMessages.unshift({
     id,
+    alias: params.from,
     from: params.from,
     to: params.to,
     cc: params.cc,
@@ -708,6 +718,8 @@ export async function sendMail(params: {
     if (existing) {
       existing.folder = "sent";
       existing.originalFolder = "sent";
+      existing.alias = params.from;
+      existing.from = params.from;
       existing.to = params.to;
       existing.subject = params.subject;
       existing.text = params.text;
@@ -717,6 +729,7 @@ export async function sendMail(params: {
   }
   demoMessages.unshift({
     id,
+    alias: params.from,
     from: params.from,
     to: params.to,
     cc: params.cc,

@@ -48,6 +48,7 @@ export interface AddressesResponse {
 
 export interface MailSummary {
   id: string;
+  alias?: string;
   from: string;
   to: string;
   cc?: string;

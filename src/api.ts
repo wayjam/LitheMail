@@ -434,6 +434,7 @@ function mapJmapEmailToSummary(email: Record<string, unknown>): MailSummary {
     (folder === "sent" ? "sent" : folder === "drafts" ? "drafts" : "inbox");
   return {
     id: String(email.id ?? ""),
+    alias: typeof email.xAlias === "string" && email.xAlias ? email.xAlias : undefined,
     from: formatJmapAddresses(email.from),
     to: formatJmapAddresses(email.to),
     cc: formatJmapAddresses(email.cc) || undefined,
@@ -493,6 +494,7 @@ export async function getMailList(params: {
           "preview",
           "receivedAt",
           "xOriginalFolder",
+          "xAlias",
         ],
       },
       "g",
