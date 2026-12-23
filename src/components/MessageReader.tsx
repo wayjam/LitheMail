@@ -16,7 +16,7 @@ import {
 import { buildRouteUrl, parseCurrentRoute } from "../router";
 import { buildSandboxedHtmlDocument } from "../sandbox";
 import { themePreference } from "../theme";
-import type { Folder, MailDetail, MailMove } from "../types";
+import type { Folder, MailDetail, MailMove, MailSummary } from "../types";
 import { findVerificationCode } from "../verification-code";
 import {
   IconArchive,
@@ -36,6 +36,8 @@ import {
 } from "./Icons";
 
 export interface MessageReaderProps {
+  folder: Folder;
+  previewSummary?: MailSummary | null;
   message: MailDetail | null;
   loading: boolean;
   moving: boolean;
@@ -150,38 +152,101 @@ export function MessageReader(props: MessageReaderProps) {
             <div class="mobile-reader-bar">
               <button
                 type="button"
-                class="ghost-icon-btn"
-                aria-label="Back to messages"
+                class="mobile-back-btn"
+                aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
                 onClick={() => props.onBack()}
               >
                 <IconBack />
+                <span>{FOLDER_LABELS[props.folder]}</span>
               </button>
             </div>
-            <div class="reader-skeleton" aria-hidden="true">
-              <div class="reader-skeleton-toolbar desktop-only">
-                <span class="skeleton-bar reader-skeleton-btn" />
-                <span class="skeleton-bar reader-skeleton-btn" />
-                <span class="skeleton-bar reader-skeleton-btn" />
-              </div>
-              <div class="reader-skeleton-sheet">
-                <span class="skeleton-bar reader-skeleton-subject" />
-                <div class="reader-skeleton-meta">
-                  <span class="reader-skeleton-avatar" />
-                  <div class="reader-skeleton-sender-stack">
-                    <span class="skeleton-bar reader-skeleton-sender" />
-                    <span class="skeleton-bar reader-skeleton-to" />
+            <Show
+              when={props.previewSummary}
+              fallback={
+                <div class="reader-skeleton" aria-hidden="true">
+                  <div class="reader-skeleton-toolbar desktop-only">
+                    <span class="skeleton-bar reader-skeleton-btn" />
+                    <span class="skeleton-bar reader-skeleton-btn" />
+                    <span class="skeleton-bar reader-skeleton-btn" />
                   </div>
-                  <span class="skeleton-bar reader-skeleton-date" />
+                  <div class="reader-skeleton-sheet">
+                    <span class="skeleton-bar reader-skeleton-subject" />
+                    <div class="reader-skeleton-meta">
+                      <span class="reader-skeleton-avatar" />
+                      <div class="reader-skeleton-sender-stack">
+                        <span class="skeleton-bar reader-skeleton-sender" />
+                        <span class="skeleton-bar reader-skeleton-to" />
+                      </div>
+                      <span class="skeleton-bar reader-skeleton-date" />
+                    </div>
+                    <div class="reader-skeleton-body">
+                      <span class="skeleton-bar reader-skeleton-line w-full" />
+                      <span class="skeleton-bar reader-skeleton-line w-92" />
+                      <span class="skeleton-bar reader-skeleton-line w-80" />
+                      <span class="skeleton-bar reader-skeleton-line w-96" />
+                      <span class="skeleton-bar reader-skeleton-line w-60" />
+                    </div>
+                  </div>
                 </div>
-                <div class="reader-skeleton-body">
-                  <span class="skeleton-bar reader-skeleton-line w-full" />
-                  <span class="skeleton-bar reader-skeleton-line w-92" />
-                  <span class="skeleton-bar reader-skeleton-line w-80" />
-                  <span class="skeleton-bar reader-skeleton-line w-96" />
-                  <span class="skeleton-bar reader-skeleton-line w-60" />
-                </div>
-              </div>
-            </div>
+              }
+            >
+              {(summary) => {
+                const primaryParty = () =>
+                  summary().originalFolder === "sent" || summary().originalFolder === "drafts"
+                    ? summary().to || "(No recipient)"
+                    : summary().from;
+                return (
+                  <div class="reader-scroll">
+                    <div class="reader-sheet">
+                      <h2 class="reader-subject">{summary().subject || "(No subject)"}</h2>
+                      <div class="reader-meta-block">
+                        <div class="reader-meta-row">
+                          <span class="reader-avatar" aria-hidden="true">
+                            {(displayCorrespondent(primaryParty()).trim()[0] || "?").toUpperCase()}
+                          </span>
+                          <div class="reader-meta-content">
+                            <div class="reader-meta-primary">
+                              <div class="reader-sender-line">
+                                <span class="reader-sender-name">
+                                  {displayCorrespondent(primaryParty())}
+                                </span>
+                                <Show
+                                  when={
+                                    extractEmailAddress(primaryParty()) &&
+                                    displayCorrespondent(primaryParty()).toLowerCase() !==
+                                      extractEmailAddress(primaryParty()).toLowerCase()
+                                  }
+                                >
+                                  <span class="reader-sender-address">
+                                    &lt;{extractEmailAddress(primaryParty())}&gt;
+                                  </span>
+                                </Show>
+                              </div>
+                              <time class="reader-sender-date" datetime={summary().date}>
+                                {formatListDate(summary().date)}
+                              </time>
+                            </div>
+                            <div class="reader-meta-secondary">
+                              <div class="reader-to-group">
+                                <span class="reader-to">To: {summary().to || "—"}</span>
+                                <span class="reader-chip">{FOLDER_LABELS[summary().folder]}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div class="reader-skeleton-body" aria-hidden="true">
+                        <span class="skeleton-bar reader-skeleton-line w-full" />
+                        <span class="skeleton-bar reader-skeleton-line w-92" />
+                        <span class="skeleton-bar reader-skeleton-line w-80" />
+                        <span class="skeleton-bar reader-skeleton-line w-96" />
+                        <span class="skeleton-bar reader-skeleton-line w-60" />
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
+            </Show>
           </div>
         }
       >
@@ -192,11 +257,12 @@ export function MessageReader(props: MessageReaderProps) {
               <div class="mobile-reader-bar">
                 <button
                   type="button"
-                  class="ghost-icon-btn"
-                  aria-label="Back to messages"
+                  class="mobile-back-btn"
+                  aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
                   onClick={() => props.onBack()}
                 >
                   <IconBack />
+                  <span>{FOLDER_LABELS[props.folder]}</span>
                 </button>
               </div>
               <div class="pane-error" role="alert">
@@ -249,11 +315,12 @@ export function MessageReader(props: MessageReaderProps) {
                     <div class="reader-toolbar-left">
                       <button
                         type="button"
-                        class="ghost-icon-btn mobile-only"
-                        aria-label="Back to messages"
+                        class="mobile-back-btn mobile-only"
+                        aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
                         onClick={() => props.onBack()}
                       >
                         <IconBack />
+                        <span>{FOLDER_LABELS[props.folder]}</span>
                       </button>
                       <Show
                         when={msg().folder === "drafts" && props.onEditDraft}

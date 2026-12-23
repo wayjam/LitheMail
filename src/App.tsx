@@ -175,6 +175,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   }
 
   const enabledAddresses = createMemo(() => addresses().filter((item) => item.enabled));
+  const selectedSummary = createMemo(() => {
+    const id = selectedId();
+    return id ? (messages().find((item) => item.id === id) ?? null) : null;
+  });
   const searching = createMemo(() => {
     const input = searchInput().trim();
     const active = searchQuery();
@@ -1359,6 +1363,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       />
 
       <MessageReader
+        folder={folder()}
+        previewSummary={selectedSummary()}
         message={activeMessage()}
         loading={readerLoading()}
         moving={movingMessage()}

@@ -1667,9 +1667,13 @@ function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"] }) {
         </span>
         <span class="eml-dropzone-copy">
           <span class="eml-dropzone-title">
-            {importing()
-              ? `Importing into ${folder() === "archive" ? "Archive" : "Inbox"}…`
-              : "Drop .eml files here, or click to choose"}
+            <Show
+              when={!importing()}
+              fallback={`Importing into ${folder() === "archive" ? "Archive" : "Inbox"}…`}
+            >
+              <span class="desktop-only">Drop .eml files here, or click to choose</span>
+              <span class="mobile-only">Tap to choose .eml files</span>
+            </Show>
           </span>
           <span class="eml-dropzone-hint">RFC 822 (.eml) · Up to 20 files per batch</span>
         </span>
@@ -2882,7 +2886,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     role="tab"
                     aria-selected={activeTab() === tab.id ? "true" : "false"}
                     class={["sp-mobile-tab", { "is-active": activeTab() === tab.id }]}
-                    onClick={() => selectTab(tab.id)}
+                    onClick={(event) => {
+                      selectTab(tab.id);
+                      event.currentTarget.scrollIntoView({
+                        inline: "center",
+                        block: "nearest",
+                        behavior: "smooth",
+                      });
+                    }}
                   >
                     {tab.label}
                   </button>
