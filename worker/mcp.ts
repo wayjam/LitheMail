@@ -2,12 +2,15 @@ import { Hono } from "hono";
 import { authenticateJmap } from "./auth";
 import { HttpError } from "./http";
 import {
+  type MailFolder,
+  contentKey,
   createAliasForAccount,
   jmapChangeStatements,
   previewOf,
   resolveThreadId,
   setAliasEnabledForAccount,
 } from "./mail";
+import { notifyAccountRealtime } from "./realtime";
 import type { AppEnv } from "./types";
 
 type JsonRpcRequest = {
@@ -33,6 +36,47 @@ function buildFtsMatch(raw: string): string {
     .filter((t) => t.length > 0);
   if (tokens.length === 0) return "";
   return tokens.map((t) => `"${t}"*`).join(" ");
+}
+
+function normalizeEmailIds(args: Record<string, unknown>): string[] {
+  const raw: string[] = [];
+  if (typeof args.id === "string" && args.id.trim()) {
+    raw.push(args.id.trim());
+  }
+  if (Array.isArray(args.ids)) {
+    for (const item of args.ids) {
+      if (typeof item === "string" && item.trim()) {
+        raw.push(item.trim());
+      }
+    }
+  }
+  const ids = [...new Set(raw)];
+  if (ids.length === 0) {
+    throw new Error("Provide an email id or a non-empty ids array.");
+  }
+  if (ids.length > 50) {
+    throw new Error("At most 50 email IDs can be updated per call.");
+  }
+  return ids;
+}
+
+function updateSeenKeyword(rawKeywords: string | null, seen: boolean): string {
+  let parsed: Record<string, boolean> = {};
+  if (rawKeywords) {
+    try {
+      const obj = JSON.parse(rawKeywords) as unknown;
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        parsed = { ...(obj as Record<string, boolean>) };
+      }
+    } catch {
+      parsed = {};
+    }
+  }
+  if (seen) {
+    return JSON.stringify({ ...parsed, $seen: true });
+  }
+  const { $seen: _removed, ...rest } = parsed;
+  return JSON.stringify(rest);
 }
 
 const MCP_TOOLS = [
@@ -68,13 +112,77 @@ const MCP_TOOLS = [
   },
   {
     name: "read_email",
-    description: "Read full headers, body text, and attachment metadata for a specific email ID.",
+    description:
+      "Read full headers and plain-text body for a specific email ID. Does not change read/unread status; use mark_email_read to mark as read.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "Email ID." },
       },
       required: ["id"],
+    },
+  },
+  {
+    name: "mark_email_read",
+    description: "Mark one or more emails as read or unread.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Single email ID." },
+        ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "List of email IDs (1-50).",
+        },
+        read: {
+          type: "boolean",
+          description: "Set true (default) to mark as read, or false to mark as unread.",
+        },
+      },
+    },
+  },
+  {
+    name: "move_email",
+    description:
+      "Move one or more emails to archive or trash, or restore them to their original folder (inbox/sent/drafts).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Single email ID." },
+        ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "List of email IDs (1-50).",
+        },
+        destination: {
+          type: "string",
+          enum: ["archive", "trash", "restore"],
+          description:
+            "Target folder: 'archive', 'trash', or 'restore' (returns to original folder).",
+        },
+      },
+      required: ["destination"],
+    },
+  },
+  {
+    name: "delete_email",
+    description:
+      "Delete one or more emails. Moves to Trash by default; set permanent=true to permanently destroy the email(s) and stored R2 content.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Single email ID." },
+        ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "List of email IDs (1-50).",
+        },
+        permanent: {
+          type: "boolean",
+          description:
+            "Set true to permanently delete (irreversible). Defaults to false (moves to Trash).",
+        },
+      },
     },
   },
   {
@@ -309,6 +417,237 @@ mcpRoutes.post("/", async (c) => {
         );
       }
 
+      if (toolName === "mark_email_read") {
+        const ids = normalizeEmailIds(args);
+        const read = typeof args.read === "boolean" ? args.read : true;
+        const placeholders = ids.map(() => "?").join(", ");
+        const { results: existing } = await c.env.DB.prepare(
+          `SELECT id, mailbox, keywords FROM mail_messages WHERE account_id = ? AND id IN (${placeholders})`,
+        )
+          .bind(accountId, ...ids)
+          .all<{ id: string; mailbox: MailFolder; keywords: string | null }>();
+
+        const foundSet = new Set(existing.map((r) => r.id));
+        const notFound = ids.filter((id) => !foundSet.has(id));
+        if (existing.length > 0) {
+          const unreadVal = read ? 0 : 1;
+          const mailboxes = [...new Set(existing.map((r) => r.mailbox))];
+          await c.env.DB.batch([
+            ...existing.map((row) =>
+              c.env.DB.prepare(
+                "UPDATE mail_messages SET unread = ?, keywords = ? WHERE id = ? AND account_id = ?",
+              ).bind(unreadVal, updateSeenKeyword(row.keywords, read), row.id, accountId),
+            ),
+            ...jmapChangeStatements(c.env.DB, accountId, [
+              ...existing.map((row) => ({
+                entity: "Email" as const,
+                objectId: row.id,
+                changeType: "updated" as const,
+              })),
+              ...mailboxes.map((objectId) => ({
+                entity: "Mailbox" as const,
+                objectId,
+                changeType: "updated" as const,
+              })),
+            ]),
+          ]);
+          await notifyAccountRealtime(c.env, {
+            type: "state.changed",
+            accountId,
+            timestamp: Date.now(),
+          });
+        }
+        return c.json(
+          rpcResult(req.id, {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  { updated: existing.map((r) => r.id), notFound, read },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          }),
+        );
+      }
+
+      if (toolName === "move_email") {
+        const ids = normalizeEmailIds(args);
+        const destination = typeof args.destination === "string" ? args.destination : "";
+        if (destination !== "archive" && destination !== "trash" && destination !== "restore") {
+          throw new Error("Invalid destination. Must be 'archive', 'trash', or 'restore'.");
+        }
+        const movedFolder: "archive" | "trash" | null =
+          destination === "restore" ? null : destination;
+        const placeholders = ids.map(() => "?").join(", ");
+        const { results: existing } = await c.env.DB.prepare(
+          `SELECT id, folder, mailbox FROM mail_messages WHERE account_id = ? AND id IN (${placeholders})`,
+        )
+          .bind(accountId, ...ids)
+          .all<{ id: string; folder: MailFolder; mailbox: MailFolder }>();
+
+        const foundSet = new Set(existing.map((r) => r.id));
+        const notFound = ids.filter((id) => !foundSet.has(id));
+        if (existing.length > 0) {
+          const mailboxes = new Set<MailFolder>();
+          for (const row of existing) {
+            mailboxes.add(row.mailbox);
+            mailboxes.add(movedFolder ?? row.folder);
+          }
+          await c.env.DB.batch([
+            ...existing.map((row) =>
+              c.env.DB.prepare(
+                "UPDATE mail_messages SET moved_folder = ? WHERE id = ? AND account_id = ?",
+              ).bind(movedFolder, row.id, accountId),
+            ),
+            ...jmapChangeStatements(c.env.DB, accountId, [
+              ...existing.map((row) => ({
+                entity: "Email" as const,
+                objectId: row.id,
+                changeType: "updated" as const,
+              })),
+              ...[...mailboxes].map((objectId) => ({
+                entity: "Mailbox" as const,
+                objectId,
+                changeType: "updated" as const,
+              })),
+            ]),
+          ]);
+          await notifyAccountRealtime(c.env, {
+            type: "state.changed",
+            accountId,
+            timestamp: Date.now(),
+          });
+        }
+        return c.json(
+          rpcResult(req.id, {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  { moved: existing.map((r) => r.id), notFound, destination },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          }),
+        );
+      }
+
+      if (toolName === "delete_email") {
+        const ids = normalizeEmailIds(args);
+        const permanent = args.permanent === true;
+        const placeholders = ids.map(() => "?").join(", ");
+        const { results: existing } = await c.env.DB.prepare(
+          `SELECT id, mailbox, raw_key, body_key FROM mail_messages WHERE account_id = ? AND id IN (${placeholders})`,
+        )
+          .bind(accountId, ...ids)
+          .all<{
+            id: string;
+            mailbox: MailFolder;
+            raw_key: string | null;
+            body_key: string | null;
+          }>();
+
+        const foundIds = existing.map((r) => r.id);
+        const foundSet = new Set(foundIds);
+        const notFound = ids.filter((id) => !foundSet.has(id));
+
+        if (existing.length > 0) {
+          if (!permanent) {
+            const mailboxes = new Set<MailFolder>(["trash"]);
+            for (const row of existing) mailboxes.add(row.mailbox);
+            await c.env.DB.batch([
+              ...existing.map((row) =>
+                c.env.DB.prepare(
+                  "UPDATE mail_messages SET moved_folder = 'trash' WHERE id = ? AND account_id = ?",
+                ).bind(row.id, accountId),
+              ),
+              ...jmapChangeStatements(c.env.DB, accountId, [
+                ...existing.map((row) => ({
+                  entity: "Email" as const,
+                  objectId: row.id,
+                  changeType: "updated" as const,
+                })),
+                ...[...mailboxes].map((objectId) => ({
+                  entity: "Mailbox" as const,
+                  objectId,
+                  changeType: "updated" as const,
+                })),
+              ]),
+            ]);
+          } else {
+            const foundPlaceholders = foundIds.map(() => "?").join(", ");
+            const { results: atts } = await c.env.DB.prepare(
+              `SELECT message_id, position FROM mail_attachments WHERE message_id IN (${foundPlaceholders})`,
+            )
+              .bind(...foundIds)
+              .all<{ message_id: string; position: number }>();
+
+            const r2Keys: string[] = [];
+            for (const row of existing) {
+              if (row.raw_key) r2Keys.push(row.raw_key);
+              if (row.body_key) r2Keys.push(row.body_key);
+            }
+            for (const att of atts) {
+              r2Keys.push(contentKey(att.message_id, att.position));
+            }
+
+            const mailboxes = [...new Set(existing.map((r) => r.mailbox))];
+            await c.env.DB.batch([
+              ...foundIds.map((id) =>
+                c.env.DB.prepare("DELETE FROM mail_messages WHERE id = ? AND account_id = ?").bind(
+                  id,
+                  accountId,
+                ),
+              ),
+              ...jmapChangeStatements(c.env.DB, accountId, [
+                ...foundIds.map((objectId) => ({
+                  entity: "Email" as const,
+                  objectId,
+                  changeType: "destroyed" as const,
+                })),
+                ...mailboxes.map((objectId) => ({
+                  entity: "Mailbox" as const,
+                  objectId,
+                  changeType: "updated" as const,
+                })),
+              ]),
+            ]);
+            if (r2Keys.length > 0) {
+              await Promise.allSettled(r2Keys.map((key) => c.env.MAIL.delete(key)));
+            }
+          }
+          await notifyAccountRealtime(c.env, {
+            type: "state.changed",
+            accountId,
+            timestamp: Date.now(),
+          });
+        }
+        return c.json(
+          rpcResult(req.id, {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    deleted: foundIds,
+                    notFound,
+                    permanent,
+                    ...(permanent ? {} : { movedTo: "trash" }),
+                  },
+                  null,
+                  2,
+                ),
+              },
+            ],
+          }),
+        );
+      }
+
       if (toolName === "create_draft") {
         const to = typeof args.to === "string" ? args.to.trim() : "";
         const cc = typeof args.cc === "string" ? args.cc.trim() : "";
@@ -354,6 +693,11 @@ mcpRoutes.post("/", async (c) => {
             { entity: "Mailbox", objectId: "drafts", changeType: "updated" },
           ]),
         ]);
+        await notifyAccountRealtime(c.env, {
+          type: "state.changed",
+          accountId,
+          timestamp: Date.now(),
+        });
         return c.json(
           rpcResult(req.id, {
             content: [

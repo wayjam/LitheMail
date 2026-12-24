@@ -1960,7 +1960,8 @@ function McpSettings(props: {
               Available Tools
             </h2>
             <p class="sp-card-subtitle">
-              Read-and-draft capabilities scoped strictly to your authenticated account.
+              Mailbox search, read/unread, move/delete, draft, and alias tools scoped strictly to
+              your authenticated account.
             </p>
           </div>
         </div>
@@ -1989,10 +1990,37 @@ function McpSettings(props: {
             <div>
               <span class="settings-alias-address">read_email</span>
               <p class="mcp-tool-desc">
-                Fetch full headers and plain-text body for a specific message ID.
+                Fetch full headers and plain-text body for a specific message ID without changing
+                its read state.
               </p>
             </div>
             <span class="status-badge status-badge-muted">Read</span>
+          </li>
+          <li class="settings-alias-row">
+            <div>
+              <span class="settings-alias-address">mark_email_read</span>
+              <p class="mcp-tool-desc">Mark one or more emails (up to 50) as read or unread.</p>
+            </div>
+            <span class="status-badge">Write</span>
+          </li>
+          <li class="settings-alias-row">
+            <div>
+              <span class="settings-alias-address">move_email</span>
+              <p class="mcp-tool-desc">
+                Move emails to Archive or Trash, or restore them to their original folder.
+              </p>
+            </div>
+            <span class="status-badge">Write</span>
+          </li>
+          <li class="settings-alias-row">
+            <div>
+              <span class="settings-alias-address">delete_email</span>
+              <p class="mcp-tool-desc">
+                Move emails to Trash by default, or permanently destroy them and their R2 storage
+                when permanent=true.
+              </p>
+            </div>
+            <span class="status-badge">Write</span>
           </li>
           <li class="settings-alias-row">
             <div>
