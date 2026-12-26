@@ -1168,6 +1168,36 @@ function JmapTokenSettings(props: {
         </Show>
       </dl>
 
+      <div class="security-copy" style={{ "margin-bottom": "0.75rem" }}>
+        App tokens authorize <code>/jmap/*</code> and <code>/mcp</code> only (not browser-session{" "}
+        <code>/api/*</code> routes).{" "}
+        <a
+          href="https://github.com/wayjam/LitheMail/blob/main/docs/api.md"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View API docs
+        </a>
+      </div>
+
+      <div class="invite-token-row" style={{ "margin-bottom": "1rem" }}>
+        <code class="invite-token-value">
+          {`curl -sS ${sessionUrl()} -H "Authorization: Bearer <YOUR_APP_TOKEN>"`}
+        </code>
+        <Button
+          type="button"
+          onClick={() =>
+            void copyText(
+              `curl -sS ${sessionUrl()} -H "Authorization: Bearer <YOUR_APP_TOKEN>"`,
+              "curl command",
+            )
+          }
+        >
+          <IconCopy />
+          Copy curl
+        </Button>
+      </div>
+
       <form class="alias-create-form" onSubmit={handleCreate}>
         <Field name="jmap-token-name">
           <FieldLabel>Create app token</FieldLabel>
@@ -1965,8 +1995,14 @@ function McpSettings(props: {
           null,
           2,
         );
-      case "claude-cli":
-        return `claude mcp add --transport http mailworker ${url} --header "Authorization: Bearer <YOUR_APP_TOKEN>"`;
+      case "claude-cli": {
+        const slug =
+          siteName()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "lithemail";
+        return `claude mcp add --transport http ${slug} ${url} --header "Authorization: Bearer <YOUR_APP_TOKEN>"`;
+      }
       case "curl":
         return [
           `curl -X POST ${url} \\`,

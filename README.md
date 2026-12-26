@@ -143,7 +143,7 @@ Then set `RELAY_TARGET_URL=https://<your-domain>/inbound/relay` and the matching
 | **JMAP API** | `POST /jmap/api` | Session cookie, `Bearer mw_jmap_…`, or Basic (`<email>:<app-token>`) |
 | **MCP Server** | `POST /mcp` | `Authorization: Bearer mw_jmap_…` (Streamable HTTP, MCP `2025-03-26`) |
 
-Copy-ready snippets for Claude Desktop, Cursor, Claude Code CLI, and `curl` are built into **Settings → MCP**.
+Copy-ready snippets for Claude Desktop, Cursor, Claude Code CLI, and `curl` are built into **Settings → MCP**. See [docs/api.md](docs/api.md) for App Token authentication, scope boundaries, and JMAP examples.
 
 <details>
 <summary><strong>Production Secrets &amp; Environment Variables</strong></summary>
