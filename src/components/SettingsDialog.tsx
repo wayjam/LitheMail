@@ -55,6 +55,11 @@ import {
   updateRule,
 } from "../api";
 import { resolveAppUrl } from "../format";
+import {
+  type BodyFormatPreference,
+  bodyFormatPreference,
+  setBodyFormatPreference,
+} from "../preferences";
 import { type ThemePreference, setThemePreference, themePreference } from "../theme";
 import type {
   AccountSummary,
@@ -1797,6 +1802,27 @@ function AppearanceSettings() {
           <SegmentedControlItem value="system">System</SegmentedControlItem>
           <SegmentedControlItem value="light">Light</SegmentedControlItem>
           <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 id="body-format-heading" class="sp-card-title">
+            Default message view
+          </h3>
+          <p class="sp-card-subtitle">
+            Choose how messages are displayed by default in this browser.
+          </p>
+        </div>
+        <SegmentedControl<BodyFormatPreference>
+          value={bodyFormatPreference()}
+          aria-label="Default message view"
+          onValueChange={(next) => {
+            if (next) setBodyFormatPreference(next);
+          }}
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="html">HTML</SegmentedControlItem>
+          <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
         </SegmentedControl>
       </div>
     </section>

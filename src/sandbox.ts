@@ -1,22 +1,33 @@
 import type { ThemePreference } from "./theme";
 
-const SANDBOX_CSP = [
-  "default-src 'none'",
-  "style-src 'unsafe-inline'",
-  "img-src data:",
-  "font-src 'none'",
-  "connect-src 'none'",
-  "media-src 'none'",
-  "object-src 'none'",
-  "frame-src 'none'",
-  "form-action 'none'",
-  "base-uri 'none'",
-].join("; ");
+function createCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function buildSandboxCsp(nonce: string): string {
+  return [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}'`,
+    "style-src 'unsafe-inline'",
+    "img-src data:",
+    "font-src 'none'",
+    "connect-src 'none'",
+    "media-src 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+}
 
 const SANDBOX_STYLE = `
   html, body {
     margin: 0;
     padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
     background: light-dark(#fcfcfa, #171715);
     color: light-dark(#181816, #f2f1ec);
     font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -138,15 +149,18 @@ export function buildSandboxedHtmlDocument(rawHtml: string, theme: ThemePreferen
         ? "only dark"
         : "light dark";
 
+  const nonce = createCspNonce();
+  const resizeScript = `<script nonce="${nonce}">(function(){var last=0;function report(){var b=document.body,d=document.documentElement;var h=Math.ceil(Math.max(b?b.scrollHeight:0,d?d.scrollHeight:0,b?b.offsetHeight:0));if(h>0&&h!==last){last=h;window.parent.postMessage({type:"lithemail:resize",height:h},"*");}}var raf=0;function schedule(){if(raf)cancelAnimationFrame(raf);raf=requestAnimationFrame(report);}if(typeof ResizeObserver!=="undefined"){var ro=new ResizeObserver(schedule);if(document.documentElement)ro.observe(document.documentElement);if(document.body)ro.observe(document.body);}window.addEventListener("load",schedule);schedule();setTimeout(report,50);setTimeout(report,250);})();</script>`;
+
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta http-equiv="Content-Security-Policy" content="${SANDBOX_CSP}" />
+<meta http-equiv="Content-Security-Policy" content="${buildSandboxCsp(nonce)}" />
 <meta name="referrer" content="no-referrer" />
 <style>:root { color-scheme: ${colorScheme}; }${SANDBOX_STYLE}</style>
 ${extraStyles.join("\n")}
 </head>
-<body>${template.innerHTML}</body>
+<body>${template.innerHTML}${resizeScript}</body>
 </html>`;
 }

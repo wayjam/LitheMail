@@ -13,6 +13,7 @@ import {
   formatFullDate,
   formatListDate,
 } from "../format";
+import { bodyFormatPreference } from "../preferences";
 import { buildRouteUrl, parseCurrentRoute } from "../router";
 import { buildSandboxedHtmlDocument } from "../sandbox";
 import { themePreference } from "../theme";
@@ -67,7 +68,24 @@ export function MessageReader(props: MessageReaderProps) {
   const [formatOverride, setFormatOverride] = createSignal<{ id: string; mode: BodyMode }>();
   const [copiedLink, setCopiedLink] = createSignal(false);
   const [copiedCode, setCopiedCode] = createSignal(false);
+  const [iframeHeight, setIframeHeight] = createSignal<number>();
   let scrollPane: HTMLDivElement | undefined;
+  let sandboxFrame: HTMLIFrameElement | undefined;
+
+  createEffect(
+    () => undefined,
+    () => {
+      const onMessage = (event: MessageEvent) => {
+        if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
+        const data = event.data as { type?: unknown; height?: unknown } | null;
+        if (data?.type !== "lithemail:resize" || typeof data.height !== "number") return;
+        if (!Number.isFinite(data.height) || data.height <= 0) return;
+        setIframeHeight(Math.max(120, Math.min(Math.ceil(data.height), 20000)));
+      };
+      window.addEventListener("message", onMessage);
+      return () => window.removeEventListener("message", onMessage);
+    },
+  );
 
   const hasText = createMemo(() => {
     const msg = props.message;
@@ -89,7 +107,9 @@ export function MessageReader(props: MessageReaderProps) {
   const bodyMode = () => {
     const override = formatOverride();
     if (override && override.id === props.message?.id) return override.mode;
-    return !hasText() && hasHtml() ? "html" : "plain";
+    const preferred = bodyFormatPreference();
+    if (preferred === "html") return hasHtml() ? "html" : "plain";
+    return hasText() ? "plain" : hasHtml() ? "html" : "plain";
   };
 
   createEffect(
@@ -98,6 +118,7 @@ export function MessageReader(props: MessageReaderProps) {
       setFormatOverride(undefined);
       setCopiedLink(false);
       setCopiedCode(false);
+      setIframeHeight(undefined);
       if (scrollPane) scrollPane.scrollTop = 0;
     },
   );
@@ -563,19 +584,23 @@ export function MessageReader(props: MessageReaderProps) {
                               </Show>
                             }
                           >
+                            <Show when={msg().id} keyed>
+                              <iframe
+                                ref={sandboxFrame}
+                                class="html-sandbox"
+                                title={`HTML message: ${msg().subject || "Untitled"}`}
+                                sandbox="allow-popups allow-popups-to-escape-sandbox allow-scripts"
+                                referrerpolicy="no-referrer"
+                                style={
+                                  iframeHeight() ? { height: `${iframeHeight()}px` } : undefined
+                                }
+                                srcdoc={sandboxDoc()}
+                              />
+                            </Show>
                             <div class="sandbox-notice">
                               Sandboxed HTML view. Scripts, external images, fonts, and network
                               requests are blocked.
                             </div>
-                            <Show when={msg().id} keyed>
-                              <iframe
-                                class="html-sandbox"
-                                title={`HTML message: ${msg().subject || "Untitled"}`}
-                                sandbox="allow-popups allow-popups-to-escape-sandbox"
-                                referrerpolicy="no-referrer"
-                                srcdoc={sandboxDoc()}
-                              />
-                            </Show>
                           </Show>
                         </div>
 

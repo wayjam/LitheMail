@@ -2657,8 +2657,9 @@ textarea:focus-visible,
 }
 
 .html-sandbox {
+  display: block;
   width: 100%;
-  min-height: 60vh;
+  min-height: 160px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--bg-canvas);
@@ -3294,6 +3295,11 @@ textarea:focus-visible,
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
+}
+
+.settings-appearance-divider {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-hairline);
 }
 
 /* Flat Settings Sections */
