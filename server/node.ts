@@ -251,6 +251,7 @@ async function main() {
     DB: sqlite.db,
     MAIL: createFsR2(join(dataDir, "r2")),
     ASSETS: createFsAssets(distDir),
+    SITE_NAME: process.env.SITE_NAME,
     MAIL_DOMAIN: process.env.MAIL_DOMAIN,
     MAIL_DOMAINS: process.env.MAIL_DOMAINS,
     ADMIN_EMAIL: process.env.ADMIN_EMAIL || "admin@example.com",

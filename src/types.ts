@@ -10,6 +10,7 @@ export interface SessionResponse {
   isAdmin?: boolean;
   email?: string;
   recoveryCodesRemaining?: number;
+  siteName?: string;
   realtimeEnabled?: boolean;
   realtimeTransport?: "ws" | "sse";
 }

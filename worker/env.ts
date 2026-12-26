@@ -36,6 +36,8 @@ export interface Env {
   REALTIME_TRANSPORT?: "ws" | "sse";
   /** Outbound provider override: 'auto' (default), 'resend', or 'cloudflare'. */
   OUTBOUND_PROVIDER?: string;
+  /** Optional custom site/brand name displayed in the UI, titles, manifest, and TOTP/passkey prompts. */
+  SITE_NAME?: string;
   MAIL_DOMAIN?: string;
   MAIL_DOMAINS?: string;
   ADMIN_EMAIL: string;

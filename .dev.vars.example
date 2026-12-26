@@ -8,6 +8,9 @@ NOTIFICATION_SECRET=
 RESEND_API_KEY=
 PUBLIC_URL=https://mail.example.com
 
+# Optional: Custom site/brand name (defaults to LitheMail)
+# SITE_NAME=LitheMail
+
 # Optional: Cloudflare API token for DNS & Email Routing verification/sync
 # CF_API_TOKEN=
 # CF_ACCOUNT_ID=

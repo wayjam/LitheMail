@@ -11,6 +11,7 @@ import {
   setAliasEnabledForAccount,
 } from "./mail";
 import { notifyAccountRealtime } from "./realtime-notify";
+import { resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
 
 type JsonRpcRequest = {
@@ -275,7 +276,7 @@ mcpRoutes.post("/", async (c) => {
       rpcResult(req.id, {
         protocolVersion: "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "LitheMail", version: "1.0.0" },
+        serverInfo: { name: resolveSiteName(c.env), version: "1.0.0" },
       }),
     );
   }

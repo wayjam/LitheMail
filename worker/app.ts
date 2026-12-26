@@ -14,6 +14,7 @@ import { mcpRoutes } from "./mcp";
 import { drainNotifications, notificationRoutes } from "./notifications";
 import { passkeyRoutes } from "./passkey";
 import { drainRuleWebhooks, ruleRoutes } from "./rules";
+import { DEFAULT_SITE_NAME, escapeHtml, resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
 
 const encoder = new TextEncoder();
@@ -65,7 +66,24 @@ export function createApp(
     return response;
   });
 
-  app.notFound((c) => {
+  app.get("/manifest.webmanifest", async (c) => {
+    const response = await c.env.ASSETS.fetch(c.req.raw);
+    const siteName = resolveSiteName(c.env);
+    if (!response.ok || siteName === DEFAULT_SITE_NAME) return response;
+    try {
+      const manifest = (await response.json()) as Record<string, unknown>;
+      manifest.name = siteName;
+      manifest.short_name = siteName;
+      const headers = new Headers(response.headers);
+      headers.set("Content-Type", "application/manifest+json; charset=utf-8");
+      headers.delete("Content-Length");
+      return new Response(JSON.stringify(manifest), { status: response.status, headers });
+    } catch {
+      return response;
+    }
+  });
+
+  app.notFound(async (c) => {
     if (
       c.req.path.startsWith("/api/") ||
       c.req.path.startsWith("/jmap/") ||
@@ -77,7 +95,22 @@ export function createApp(
       response.headers.set("X-Content-Type-Options", "nosniff");
       return response;
     }
-    return c.env.ASSETS.fetch(c.req.raw);
+    const response = await c.env.ASSETS.fetch(c.req.raw);
+    const siteName = resolveSiteName(c.env);
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.ok || siteName === DEFAULT_SITE_NAME || !contentType.includes("text/html")) {
+      return response;
+    }
+    const escaped = escapeHtml(siteName);
+    const html = (await response.text())
+      .replace("<title>LitheMail</title>", `<title>${escaped}</title>`)
+      .replace(
+        '<meta name="apple-mobile-web-app-title" content="LitheMail" />',
+        `<meta name="apple-mobile-web-app-title" content="${escaped}" />`,
+      );
+    const headers = new Headers(response.headers);
+    headers.delete("Content-Length");
+    return new Response(html, { status: response.status, headers });
   });
 
   // Inbound HTTP relay endpoint for thin Cloudflare Email Routing forwarder

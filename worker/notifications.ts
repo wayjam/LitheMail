@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
 import { HttpError, json, readJson } from "./http";
+import { resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
 
 type Kind = "webhook" | "telegram" | "ntfy" | "bark";
@@ -430,11 +431,12 @@ async function providerRequest(
   const secret = await decryptSecret(env, channel.kind, channel.secret_ciphertext);
   const headers = new Headers({ "Content-Type": "application/json" });
   const link = event.type === "mail.received" ? event.link : undefined;
-  const title = event.type === "mail.received" ? "New mail" : "LitheMail test";
+  const siteName = resolveSiteName(env);
+  const title = event.type === "mail.received" ? "New mail" : `${siteName} test`;
   const message =
     event.type === "mail.received"
       ? `New mail for ${event.alias}`
-      : "This is a LitheMail test notification.";
+      : `This is a ${siteName} test notification.`;
   const text = `${message}\nEvent: ${event.eventId}`;
 
   switch (channel.kind) {

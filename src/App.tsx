@@ -53,6 +53,7 @@ import {
   resetRouteUrl,
   syncRouteUrl,
 } from "./router";
+import { setSiteName, siteName } from "./site";
 import type {
   AddressItem,
   AuthPhase,
@@ -336,6 +337,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   async function loadSessionRole() {
     try {
       const session = await getSession();
+      setSiteName(session.siteName);
       if (!disposed) {
         setIsAdmin(session.authenticated === true && session.isAdmin === true);
         setUserEmail(session.email ?? "");
@@ -1093,20 +1095,21 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       };
     },
     ({ open, id, subject, query, currentFolder, unread }) => {
+      const brand = siteName();
       if (open) {
-        document.title = "Settings · LitheMail";
+        document.title = `Settings · ${brand}`;
         return;
       }
       if (id && subject !== null) {
-        document.title = `${subject || "(No subject)"} · LitheMail`;
+        document.title = `${subject || "(No subject)"} · ${brand}`;
         return;
       }
       const folderLabel = FOLDER_TITLES[currentFolder];
       if (query) {
-        document.title = `“${query}” · ${folderLabel} · LitheMail`;
+        document.title = `“${query}” · ${folderLabel} · ${brand}`;
         return;
       }
-      document.title = `${currentFolder === "inbox" && unread > 0 ? `(${unread}) ` : ""}${folderLabel} · LitheMail`;
+      document.title = `${currentFolder === "inbox" && unread > 0 ? `(${unread}) ` : ""}${folderLabel} · ${brand}`;
     },
   );
 
@@ -1282,7 +1285,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
     return () => {
       disposed = true;
-      document.title = "LitheMail";
+      document.title = siteName();
       clearSearchTimer();
       closeRealtime();
       window.clearInterval(intervalId);
@@ -1502,6 +1505,7 @@ export function App() {
     void (async () => {
       try {
         const session = await getSession();
+        setSiteName(session.siteName);
         if (session.authenticated) {
           setAuthPhase({ kind: "authenticated" });
         } else {
@@ -1570,7 +1574,7 @@ export function App() {
             onSignedOut={(message) => {
               setPendingMailId(null);
               resetRouteUrl();
-              document.title = "LitheMail";
+              document.title = siteName();
               setAuthPhase({ kind: "login", error: message ?? null });
             }}
             onNotify={notify}

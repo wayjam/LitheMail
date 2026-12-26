@@ -60,6 +60,7 @@ import {
   bodyFormatPreference,
   setBodyFormatPreference,
 } from "../preferences";
+import { siteName } from "../site";
 import { type ThemePreference, setThemePreference, themePreference } from "../theme";
 import type {
   AccountSummary,
@@ -2440,7 +2441,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       case "mcp":
         return {
           title: "MCP",
-          subtitle: "Connect AI assistants to LitheMail via Model Context Protocol.",
+          subtitle: `Connect AI assistants to ${siteName()} via Model Context Protocol.`,
         };
       case "channels":
         return {
@@ -2453,7 +2454,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
           subtitle: "Two-factor protection, recovery codes, and account access.",
         };
       case "about":
-        return { title: "About LitheMail", subtitle: "Self-hosted email and notifications." };
+        return { title: `About ${siteName()}`, subtitle: "Self-hosted email and notifications." };
     }
   });
 
@@ -2764,7 +2765,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
         class="settings-page-overlay"
         role="dialog"
         aria-modal="true"
-        aria-label="LitheMail Settings"
+        aria-label={`${siteName()} Settings`}
       >
         <div class="settings-shell">
           <aside class="settings-sidebar" aria-label="Settings navigation">
@@ -2778,7 +2779,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 <span class="settings-brand-mark" aria-hidden="true">
                   <IconBrand />
                 </span>
-                <span class="settings-brand-word">LitheMail</span>
+                <span class="settings-brand-word">{siteName()}</span>
               </button>
             </div>
 
@@ -3403,7 +3404,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           <span class="sp-badge-blue">Authenticated</span>
                         </div>
                         <p class="sp-card-subtitle">
-                          Active protections for this LitheMail session.
+                          Active protections for this {siteName()} session.
                         </p>
                       </div>
                     </div>
@@ -3476,7 +3477,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <section class="sp-card">
                     <div class="sp-card-header">
                       <div class="sp-card-head-text">
-                        <h2 class="sp-card-title">LitheMail</h2>
+                        <h2 class="sp-card-title">{siteName()}</h2>
                         <p class="sp-card-subtitle">
                           Receive mail through Cloudflare Email Routing and send it through Resend
                           or Cloudflare Email Sending.

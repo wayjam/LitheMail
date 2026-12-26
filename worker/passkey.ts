@@ -21,6 +21,7 @@ import {
 } from "./auth";
 import { authAccount, authPasskeys, authWebauthnChallenges, getDb } from "./db";
 import { HttpError, readJson } from "./http";
+import { resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
 
 const WEBAUTHN_CHALLENGE_SECONDS = 5 * 60;
@@ -131,7 +132,7 @@ passkeyRoutes.post("/passkey/register/options", async (c) => {
   ]);
 
   const options = await generateRegistrationOptions({
-    rpName: "LitheMail",
+    rpName: resolveSiteName(c.env),
     rpID: url.hostname,
     userName,
     userID: new Uint8Array(encoder.encode(String(account.id))),

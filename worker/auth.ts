@@ -11,6 +11,7 @@ import {
   updateAccountSchema,
   verifySchema,
 } from "./schemas";
+import { resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -322,7 +323,8 @@ async function login(request: Request, env: Env, secure: boolean): Promise<Respo
   let response: Response;
   if (setupSecret) {
     const secret = base32(setupSecret);
-    const uri = `otpauth://totp/LitheMail:${encodeURIComponent(email)}?secret=${secret}&issuer=LitheMail&algorithm=SHA1&digits=6&period=${TOTP_PERIOD_SECONDS}`;
+    const siteName = resolveSiteName(env);
+    const uri = `otpauth://totp/${encodeURIComponent(siteName)}:${encodeURIComponent(email)}?secret=${secret}&issuer=${encodeURIComponent(siteName)}&algorithm=SHA1&digits=6&period=${TOTP_PERIOD_SECONDS}`;
     response = json({ step: "setup", secret, uri });
   } else {
     response = json({ step: "verify" });
@@ -687,8 +689,9 @@ async function updateAccount(request: Request, env: Env, id: number): Promise<Re
 export const authRoutes = new Hono<AppEnv>();
 
 authRoutes.get("/session", async (c) => {
+  const siteName = resolveSiteName(c.env);
   const account = await authenticate(c.req.raw, c.env);
-  if (!account) return c.json({ authenticated: false, isAdmin: false });
+  if (!account) return c.json({ authenticated: false, isAdmin: false, siteName });
   const db = getDb(c.env.DB);
   const [[row], [codes]] = await Promise.all([
     db
@@ -710,6 +713,7 @@ authRoutes.get("/session", async (c) => {
     isAdmin: account.isAdmin,
     email,
     recoveryCodesRemaining: Number(codes?.count ?? 0),
+    siteName,
     realtimeEnabled: Boolean(realtimeTransport),
     ...(realtimeTransport ? { realtimeTransport } : {}),
   });

@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Separator } from "@ui-sdk/solid/separator";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
+import { siteName } from "../site";
 import type { AddressItem, Folder, SettingsTab } from "../types";
 import {
   IconArchive,
@@ -321,7 +322,7 @@ export function MailboxNav(props: MailboxNavProps) {
           <IconBrand />
         </span>
         <div class="nav-brand-text">
-          <span class="nav-brand-name">LitheMail</span>
+          <span class="nav-brand-name">{siteName()}</span>
           <Show when={props.domain}>
             <span
               class="nav-domain"

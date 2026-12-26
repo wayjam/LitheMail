@@ -16,6 +16,7 @@ import {
   postVerify,
 } from "../api";
 import { formatTotpSecret } from "../format";
+import { siteName } from "../site";
 import type { AuthPhase } from "../types";
 import { IconBrand, IconCheck, IconCopy, IconEye, IconEyeOff, IconShield } from "./Icons";
 
@@ -203,7 +204,7 @@ export function AuthView(props: AuthViewProps) {
             <span class="auth-mark" aria-hidden="true">
               <IconBrand />
             </span>
-            <span class="auth-wordmark">LitheMail</span>
+            <span class="auth-wordmark">{siteName()}</span>
           </div>
         </header>
 
@@ -243,7 +244,7 @@ export function AuthView(props: AuthViewProps) {
               </div>
 
               <div class="auth-header">
-                <h1 id="auth-heading">{joining() ? "Join LitheMail" : "Welcome back"}</h1>
+                <h1 id="auth-heading">{joining() ? `Join ${siteName()}` : "Welcome back"}</h1>
                 <p class="auth-lead">
                   {joining()
                     ? "Enter your invited address and invitation token to activate your mailbox."

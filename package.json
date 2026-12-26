@@ -26,6 +26,9 @@
   },
   "cloudflare": {
     "bindings": {
+      "SITE_NAME": {
+        "description": "Optional custom site name shown in the UI, browser title, PWA manifest, and auth prompts (defaults to `LitheMail`)."
+      },
       "MAIL_DOMAIN": {
         "description": "Primary domain used for mailbox aliases (e.g. `example.com`)."
       },
