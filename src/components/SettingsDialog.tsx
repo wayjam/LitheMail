@@ -58,7 +58,14 @@ import { resolveAppUrl } from "../format";
 import {
   type BodyFormatPreference,
   bodyFormatPreference,
+  browserNotifications,
   setBodyFormatPreference,
+  setBrowserNotifications,
+  setTitleFlashOnNew,
+  setTitleUnreadBadge,
+  supportsBrowserNotifications,
+  titleFlashOnNew,
+  titleUnreadBadge,
 } from "../preferences";
 import { siteName } from "../site";
 import { type ThemePreference, setThemePreference, themePreference } from "../theme";
@@ -1782,7 +1789,56 @@ function CloudflareRoutingCard(props: {
   );
 }
 
-function AppearanceSettings() {
+function AppearanceSettings(props: { onNotify: SettingsDialogProps["onNotify"] }) {
+  const supported = supportsBrowserNotifications();
+
+  async function toggleBrowserNotifications(next: boolean) {
+    if (!next) {
+      setBrowserNotifications(false);
+      return;
+    }
+    if (!supported) {
+      props.onNotify("Browser notifications are not supported in this browser.", "error");
+      return;
+    }
+    if (Notification.permission === "granted") {
+      setBrowserNotifications(true);
+      return;
+    }
+    if (Notification.permission === "denied") {
+      setBrowserNotifications(false);
+      props.onNotify("Notifications are blocked in browser site settings.", "error");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission === "granted") {
+      setBrowserNotifications(true);
+      props.onNotify("Browser notifications enabled");
+    } else {
+      setBrowserNotifications(false);
+      props.onNotify("Notification permission was not granted.", "error");
+    }
+  }
+
+  function sendTestNotification() {
+    if (!supported || Notification.permission !== "granted") {
+      props.onNotify("Enable browser notifications first.", "error");
+      return;
+    }
+    try {
+      const notification = new Notification(siteName(), {
+        body: "Browser notifications are working.",
+        tag: "lithemail-test",
+      });
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+      };
+    } catch {
+      props.onNotify("Could not display a test notification.", "error");
+    }
+  }
+
   return (
     <section class="sp-card" aria-labelledby="appearance-heading">
       <div class="settings-appearance">
@@ -1825,6 +1881,57 @@ function AppearanceSettings() {
           <SegmentedControlItem value="html">HTML</SegmentedControlItem>
           <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
         </SegmentedControl>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 class="sp-card-title">Unread count in tab title</h3>
+          <p class="sp-card-subtitle">Prefix the browser tab title with the inbox unread count.</p>
+        </div>
+        <Switch
+          checked={titleUnreadBadge()}
+          onCheckedChange={(next) => setTitleUnreadBadge(next)}
+          aria-label="Show unread count in tab title"
+        >
+          <SwitchThumb />
+        </Switch>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 class="sp-card-title">Flash tab title on new mail</h3>
+          <p class="sp-card-subtitle">
+            Alternate the tab title when a new message arrives in the background.
+          </p>
+        </div>
+        <Switch
+          checked={titleFlashOnNew()}
+          onCheckedChange={(next) => setTitleFlashOnNew(next)}
+          aria-label="Flash tab title on new mail"
+        >
+          <SwitchThumb />
+        </Switch>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 class="sp-card-title">Browser notifications</h3>
+          <p class="sp-card-subtitle">
+            Show desktop alerts when new mail arrives while this tab is inactive.
+          </p>
+        </div>
+        <div style={{ display: "flex", "align-items": "center", gap: "0.625rem" }}>
+          <Show when={browserNotifications() && supported}>
+            <Button type="button" onClick={sendTestNotification}>
+              Test
+            </Button>
+          </Show>
+          <Switch
+            checked={browserNotifications()}
+            disabled={!supported}
+            onCheckedChange={(next) => void toggleBrowserNotifications(next)}
+            aria-label="Enable browser notifications"
+          >
+            <SwitchThumb />
+          </Switch>
+        </div>
       </div>
     </section>
   );
@@ -2982,7 +3089,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       </div>
                     </dl>
                   </section>
-                  <AppearanceSettings />
+                  <AppearanceSettings onNotify={props.onNotify} />
                   <ImportEmlCard onNotify={props.onNotify} />
                 </div>
               </Show>

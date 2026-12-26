@@ -47,6 +47,12 @@ const SettingsDialog = lazy(() =>
 );
 import { buildReplyQuote, buildReplySubject, extractEmailAddress, withBasePath } from "./format";
 import {
+  browserNotifications,
+  supportsBrowserNotifications,
+  titleFlashOnNew,
+  titleUnreadBadge,
+} from "./preferences";
+import {
   type AppRouteState,
   isFolder,
   parseCurrentRoute,
@@ -135,6 +141,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   const [unreadOnly, setUnreadOnly] = createSignal(initialRoute.unreadOnly);
   const [inboxUnread, setInboxUnread] = createSignal(0);
   const [unreadByAlias, setUnreadByAlias] = createSignal<Record<string, number>>({});
+  const [hasNewMailAlert, setHasNewMailAlert] = createSignal(false);
 
   const [messages, setMessages] = createSignal<MailSummary[]>([]);
   const [nextCursor, setNextCursor] = createSignal<string | null>(null);
@@ -193,6 +200,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   let settingsPushedByUi = false;
   let refreshInFlight = false;
   let lastRefreshAt = 0;
+  let hasLoadedCountsOnce = false;
+  let lastInboxUnread = 0;
+  let lastRealtimeNotifyAt = 0;
   let searchTimer: number | undefined;
   let realtimeSocket: WebSocket | null = null;
   let realtimeEventSource: EventSource | null = null;
@@ -242,12 +252,53 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
+  function notifyNewMail(info: { messageId?: string; alias?: string; count?: number }) {
+    const isBackground = document.visibilityState !== "visible" || !document.hasFocus();
+    if (!isBackground) return;
+
+    if (titleFlashOnNew()) {
+      setHasNewMailAlert(true);
+    }
+
+    if (
+      browserNotifications() &&
+      supportsBrowserNotifications() &&
+      Notification.permission === "granted"
+    ) {
+      const brand = siteName();
+      const body = info.alias
+        ? `New message for ${info.alias}`
+        : info.count && info.count > 1
+          ? `${info.count} new messages arrived`
+          : "You have a new message";
+      try {
+        const notification = new Notification(brand, {
+          body,
+          tag: info.messageId ? `mail-${info.messageId}` : "lithemail-new-mail",
+          icon: withBasePath("/apple-touch-icon.png"),
+        });
+        notification.onclick = () => {
+          window.focus();
+          setHasNewMailAlert(false);
+          notification.close();
+          if (info.messageId) {
+            void openMessage(info.messageId, { syncUrl: true, syncFolder: true });
+          }
+        };
+      } catch {
+        // Ignore browsers that disallow direct Notification construction.
+      }
+    }
+  }
+
   function handleRealtimePayload(raw: string) {
     try {
-      const payload = JSON.parse(raw) as { type?: string };
+      const payload = JSON.parse(raw) as { type?: string; messageId?: string; alias?: string };
       if (payload.type === "mail.new" || payload.type === "state.changed") {
         refreshAfterMailChange();
         if (payload.type === "mail.new") {
+          lastRealtimeNotifyAt = Date.now();
+          notifyNewMail({ messageId: payload.messageId, alias: payload.alias });
           void loadAddresses();
         }
       }
@@ -397,7 +448,17 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
   function applyMailCounts(response: MailListResponse) {
     setListCounts(response.counts);
-    setInboxUnread(response.inboxUnread);
+    const nextUnread = response.inboxUnread;
+    if (
+      hasLoadedCountsOnce &&
+      nextUnread > lastInboxUnread &&
+      Date.now() - lastRealtimeNotifyAt > 5_000
+    ) {
+      notifyNewMail({ count: nextUnread - lastInboxUnread });
+    }
+    hasLoadedCountsOnce = true;
+    lastInboxUnread = nextUnread;
+    setInboxUnread(nextUnread);
     setUnreadByAlias(response.unreadByAlias);
   }
 
@@ -1094,24 +1155,40 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         query: searchQuery(),
         currentFolder: folder(),
         unread: inboxUnread(),
+        brand: siteName(),
+        showUnread: titleUnreadBadge(),
+        flashing: hasNewMailAlert() && titleFlashOnNew(),
       };
     },
-    ({ open, id, subject, query, currentFolder, unread }) => {
-      const brand = siteName();
+    ({ open, id, subject, query, currentFolder, unread, brand, showUnread, flashing }) => {
+      const prefix = showUnread && unread > 0 ? `(${unread}) ` : "";
+      let baseTitle: string;
       if (open) {
-        document.title = `Settings · ${brand}`;
+        baseTitle = `${prefix}Settings · ${brand}`;
+      } else if (id && subject !== null) {
+        baseTitle = `${prefix}${subject || "(No subject)"} · ${brand}`;
+      } else {
+        const folderLabel = FOLDER_TITLES[currentFolder];
+        baseTitle = query
+          ? `${prefix}“${query}” · ${folderLabel} · ${brand}`
+          : `${prefix}${folderLabel} · ${brand}`;
+      }
+
+      if (!flashing) {
+        document.title = baseTitle;
         return;
       }
-      if (id && subject !== null) {
-        document.title = `${subject || "(No subject)"} · ${brand}`;
-        return;
-      }
-      const folderLabel = FOLDER_TITLES[currentFolder];
-      if (query) {
-        document.title = `“${query}” · ${folderLabel} · ${brand}`;
-        return;
-      }
-      document.title = `${currentFolder === "inbox" && unread > 0 ? `(${unread}) ` : ""}${folderLabel} · ${brand}`;
+
+      const alertTitle = `${prefix}New mail · ${brand}`;
+      let showAlert = true;
+      document.title = alertTitle;
+      const timer = window.setInterval(() => {
+        showAlert = !showAlert;
+        document.title = showAlert ? alertTitle : baseTitle;
+      }, 1200);
+      return () => {
+        window.clearInterval(timer);
+      };
     },
   );
 
@@ -1185,11 +1262,13 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        setHasNewMailAlert(false);
         triggerBackgroundRefresh(FOREGROUND_REFRESH_MIN_GAP_MS);
       }
     };
 
     const onFocus = () => {
+      setHasNewMailAlert(false);
       triggerBackgroundRefresh(FOREGROUND_REFRESH_MIN_GAP_MS);
     };
 
