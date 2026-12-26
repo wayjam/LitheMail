@@ -545,11 +545,13 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
           setActiveMessage(prefetchedDetail);
           setReaderLoading(false);
         } else {
+          if (prevSelectedId !== id) setActiveMessage(null);
           setReaderLoading(true);
         }
       });
     } else {
       setSelectedId(id);
+      if (prevSelectedId !== id) setActiveMessage(null);
       setReaderLoading(true);
       setReaderError(null);
     }

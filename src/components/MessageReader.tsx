@@ -217,54 +217,63 @@ export function MessageReader(props: MessageReaderProps) {
                     ? summary().to || "(No recipient)"
                     : summary().from;
                 return (
-                  <div class="reader-scroll">
-                    <div class="reader-sheet">
-                      <h2 class="reader-subject">{summary().subject || "(No subject)"}</h2>
-                      <div class="reader-meta-block">
-                        <div class="reader-meta-row">
-                          <span class="reader-avatar" aria-hidden="true">
-                            {(displayCorrespondent(primaryParty()).trim()[0] || "?").toUpperCase()}
-                          </span>
-                          <div class="reader-meta-content">
-                            <div class="reader-meta-primary">
-                              <div class="reader-sender-line">
-                                <span class="reader-sender-name">
-                                  {displayCorrespondent(primaryParty())}
-                                </span>
-                                <Show
-                                  when={
-                                    extractEmailAddress(primaryParty()) &&
-                                    displayCorrespondent(primaryParty()).toLowerCase() !==
-                                      extractEmailAddress(primaryParty()).toLowerCase()
-                                  }
-                                >
-                                  <span class="reader-sender-address">
-                                    &lt;{extractEmailAddress(primaryParty())}&gt;
+                  <>
+                    <div class="reader-skeleton-toolbar desktop-only" aria-hidden="true">
+                      <span class="skeleton-bar reader-skeleton-btn" />
+                      <span class="skeleton-bar reader-skeleton-btn" />
+                      <span class="skeleton-bar reader-skeleton-btn" />
+                    </div>
+                    <div class="reader-scroll">
+                      <div class="reader-sheet">
+                        <h2 class="reader-subject">{summary().subject || "(No subject)"}</h2>
+                        <div class="reader-meta-block">
+                          <div class="reader-meta-row">
+                            <span class="reader-avatar" aria-hidden="true">
+                              {(
+                                displayCorrespondent(primaryParty()).trim()[0] || "?"
+                              ).toUpperCase()}
+                            </span>
+                            <div class="reader-meta-content">
+                              <div class="reader-meta-primary">
+                                <div class="reader-sender-line">
+                                  <span class="reader-sender-name">
+                                    {displayCorrespondent(primaryParty())}
                                   </span>
-                                </Show>
+                                  <Show
+                                    when={
+                                      extractEmailAddress(primaryParty()) &&
+                                      displayCorrespondent(primaryParty()).toLowerCase() !==
+                                        extractEmailAddress(primaryParty()).toLowerCase()
+                                    }
+                                  >
+                                    <span class="reader-sender-address">
+                                      &lt;{extractEmailAddress(primaryParty())}&gt;
+                                    </span>
+                                  </Show>
+                                </div>
+                                <time class="reader-sender-date" datetime={summary().date}>
+                                  {formatListDate(summary().date)}
+                                </time>
                               </div>
-                              <time class="reader-sender-date" datetime={summary().date}>
-                                {formatListDate(summary().date)}
-                              </time>
-                            </div>
-                            <div class="reader-meta-secondary">
-                              <div class="reader-to-group">
-                                <span class="reader-to">To: {summary().to || "—"}</span>
-                                <span class="reader-chip">{FOLDER_LABELS[summary().folder]}</span>
+                              <div class="reader-meta-secondary">
+                                <div class="reader-to-group">
+                                  <span class="reader-to">To: {summary().to || "—"}</span>
+                                  <span class="reader-chip">{FOLDER_LABELS[summary().folder]}</span>
+                                </div>
                               </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                      <div class="reader-skeleton-body" aria-hidden="true">
-                        <span class="skeleton-bar reader-skeleton-line w-full" />
-                        <span class="skeleton-bar reader-skeleton-line w-92" />
-                        <span class="skeleton-bar reader-skeleton-line w-80" />
-                        <span class="skeleton-bar reader-skeleton-line w-96" />
-                        <span class="skeleton-bar reader-skeleton-line w-60" />
+                        <div class="reader-skeleton-body" aria-hidden="true">
+                          <span class="skeleton-bar reader-skeleton-line w-full" />
+                          <span class="skeleton-bar reader-skeleton-line w-92" />
+                          <span class="skeleton-bar reader-skeleton-line w-80" />
+                          <span class="skeleton-bar reader-skeleton-line w-96" />
+                          <span class="skeleton-bar reader-skeleton-line w-60" />
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  </>
                 );
               }}
             </Show>
