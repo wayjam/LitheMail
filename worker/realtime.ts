@@ -1,19 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { primaryDb } from "./d1-session";
 import type { Env } from "./env";
+export { type RealtimeEvent, notifyAccountRealtime } from "./realtime-notify";
 
 interface SocketAttachment {
   accountId: number;
   sessionHash: string;
-}
-
-export interface RealtimeEvent {
-  type: "mail.new" | "state.changed";
-  accountId: number;
-  messageId?: string;
-  folder?: string;
-  alias?: string;
-  timestamp: number;
 }
 
 export class RealtimeHub extends DurableObject<Env> {
@@ -99,20 +91,5 @@ export class RealtimeHub extends DurableObject<Env> {
       }
     }
     return live;
-  }
-}
-
-export async function notifyAccountRealtime(env: Env, event: RealtimeEvent): Promise<void> {
-  if (!env.REALTIME) return;
-  try {
-    const id = env.REALTIME.idFromName(`account:${event.accountId}`);
-    const stub = env.REALTIME.get(id);
-    await stub.fetch("https://lithemail-realtime/notify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event),
-    });
-  } catch (err) {
-    console.error("Realtime notification failed", err);
   }
 }

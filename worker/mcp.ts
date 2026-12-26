@@ -10,7 +10,7 @@ import {
   resolveThreadId,
   setAliasEnabledForAccount,
 } from "./mail";
-import { notifyAccountRealtime } from "./realtime";
+import { notifyAccountRealtime } from "./realtime-notify";
 import type { AppEnv } from "./types";
 
 type JsonRpcRequest = {
