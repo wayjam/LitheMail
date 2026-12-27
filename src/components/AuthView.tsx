@@ -2,6 +2,7 @@ import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/br
 import { Button } from "@ui-sdk/solid/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/solid/field";
 import { Input } from "@ui-sdk/solid/input";
+import { OTPInput, OTPInputGroup, OTPInputSeparator, OTPInputSlot } from "@ui-sdk/solid/otp-input";
 import {
   PasswordInput,
   PasswordInputControl,
@@ -526,15 +527,27 @@ export function AuthView(props: AuthViewProps) {
 
                     <Field name="code">
                       <FieldLabel>6-digit authenticator code</FieldLabel>
-                      <Input
-                        type="text"
-                        autocomplete="one-time-code"
-                        inputmode="numeric"
-                        placeholder="123456"
+                      <OTPInput
+                        class="otp-root"
+                        maxLength={6}
+                        pattern="digits"
+                        autoComplete="one-time-code"
                         required
                         value={code()}
                         onValueChange={(next) => setCode(next)}
-                      />
+                      >
+                        <OTPInputGroup class="otp-group">
+                          <OTPInputSlot class="otp-slot" index={0} />
+                          <OTPInputSlot class="otp-slot" index={1} />
+                          <OTPInputSlot class="otp-slot" index={2} />
+                        </OTPInputGroup>
+                        <OTPInputSeparator class="otp-separator">—</OTPInputSeparator>
+                        <OTPInputGroup class="otp-group">
+                          <OTPInputSlot class="otp-slot" index={3} />
+                          <OTPInputSlot class="otp-slot" index={4} />
+                          <OTPInputSlot class="otp-slot" index={5} />
+                        </OTPInputGroup>
+                      </OTPInput>
                     </Field>
 
                     <div class="auth-actions auth-actions-split">

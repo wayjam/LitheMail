@@ -1,4 +1,5 @@
 import { Button } from "@ui-sdk/solid/button";
+import { OTPInput, OTPInputGroup, OTPInputSeparator, OTPInputSlot } from "@ui-sdk/solid/otp-input";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -564,7 +565,39 @@ export function MessageReader(props: MessageReaderProps) {
                             <div class="verification-code">
                               <div class="verification-code-main">
                                 <span class="verification-code-label">Verification code</span>
-                                <code>{code()}</code>
+                                <OTPInput
+                                  class="otp-root otp-readonly"
+                                  value={code()}
+                                  maxLength={code().length}
+                                  pattern="alphanumeric"
+                                  readOnly
+                                  aria-label="Verification code"
+                                >
+                                  <Show
+                                    when={code().length === 6}
+                                    fallback={
+                                      <OTPInputGroup class="otp-group">
+                                        <For each={Array.from({ length: code().length })}>
+                                          {(_, idx) => (
+                                            <OTPInputSlot class="otp-slot" index={idx()} />
+                                          )}
+                                        </For>
+                                      </OTPInputGroup>
+                                    }
+                                  >
+                                    <OTPInputGroup class="otp-group">
+                                      <OTPInputSlot class="otp-slot" index={0} />
+                                      <OTPInputSlot class="otp-slot" index={1} />
+                                      <OTPInputSlot class="otp-slot" index={2} />
+                                    </OTPInputGroup>
+                                    <OTPInputSeparator class="otp-separator">—</OTPInputSeparator>
+                                    <OTPInputGroup class="otp-group">
+                                      <OTPInputSlot class="otp-slot" index={3} />
+                                      <OTPInputSlot class="otp-slot" index={4} />
+                                      <OTPInputSlot class="otp-slot" index={5} />
+                                    </OTPInputGroup>
+                                  </Show>
+                                </OTPInput>
                               </div>
                               <Button
                                 type="button"

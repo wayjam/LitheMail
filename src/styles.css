@@ -2521,8 +2521,8 @@ textarea:focus-visible,
 
 .verification-code-main {
   display: flex;
-  align-items: baseline;
-  gap: 1rem;
+  align-items: center;
+  gap: 0.875rem;
   flex-wrap: wrap;
 }
 
@@ -2535,17 +2535,78 @@ textarea:focus-visible,
   color: var(--fg-muted);
 }
 
-.verification-code code {
-  background: transparent;
-  padding: 0;
-  border-radius: 0;
+/* @ui-sdk/solid OTP input slots */
+
+.otp-root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.otp-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.otp-slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.125rem;
+  height: 2.375rem;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
   font-family: var(--ui-font-mono);
-  font-size: 1.125rem;
+  font-size: 1rem;
   font-weight: 600;
-  letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
   color: var(--fg-primary);
-  user-select: all;
+  transition:
+    border-color var(--dur-fast) var(--ease-ui),
+    box-shadow var(--dur-fast) var(--ease-ui),
+    background-color var(--dur-fast) var(--ease-ui);
+}
+
+.otp-slot[data-active] {
+  border-color: var(--signal-fjord);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--signal-fjord) 22%, transparent);
+}
+
+.otp-slot[data-fake-caret]::after {
+  content: "";
+  width: 1.5px;
+  height: 1.125rem;
+  background: var(--fg-primary);
+  animation: otp-caret-blink 1s steps(1) infinite;
+}
+
+.otp-readonly .otp-slot {
+  width: 1.875rem;
+  height: 2.125rem;
+  font-size: 0.9375rem;
+  background: var(--bg-canvas);
+}
+
+.otp-separator {
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  user-select: none;
+}
+
+@keyframes otp-caret-blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
 }
 
 /* Attachments */
