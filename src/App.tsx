@@ -612,7 +612,6 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       });
     } else {
       setSelectedId(id);
-      if (prevSelectedId !== id) setActiveMessage(null);
       setReaderLoading(true);
       setReaderError(null);
     }
