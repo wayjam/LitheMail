@@ -312,6 +312,17 @@ async function main() {
     console.log(
       `[lithemail] self-hosted server listening on http://${host}:${port} (data: ${dataDir})`,
     );
+    const adminEnrolled = Boolean(
+      sqlite.raw.prepare("SELECT 1 FROM auth_account WHERE id = 1").get(),
+    );
+    if (!adminEnrolled) {
+      const setupBase =
+        env.PUBLIC_URL?.trim().replace(/\/+$/, "") ||
+        `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
+      console.log(
+        `[lithemail] admin account not initialized — open ${setupBase}/?setup=true to complete first-time setup`,
+      );
+    }
   });
 
   const shutdown = () => {

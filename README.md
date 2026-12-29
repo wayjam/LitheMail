@@ -153,7 +153,7 @@ Provision these secrets through Wrangler (`wrangler secret put <NAME>`) or your 
 | Secret | Value |
 | --- | --- |
 | `ADMIN_PASSWORD_HASH` | `pbkdf2-sha256:100000:<hex salt>:<hex SHA-256 digest>` for the initial password |
-| `SETUP_TOKEN` | Fresh random enrollment token (`openssl rand -hex 24`) |
+| `SETUP_TOKEN` | Fresh random enrollment token (`openssl rand -hex 24`); open `/?setup=true` on first sign-in to enter it |
 | `NOTIFICATION_SECRET` | Fresh 32-byte random key encoded as 64 hex chars (`openssl rand -hex 32`) |
 | `RESEND_API_KEY` | *(Optional if using Cloudflare Email Sending)* Resend API key for your verified sender domain |
 | `OUTBOUND_PROVIDER` | *(Optional)* `auto` (default), `resend`, or `cloudflare` (requires `send_email` binding `EMAIL` in `wrangler.jsonc`) |

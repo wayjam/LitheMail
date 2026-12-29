@@ -75,7 +75,7 @@ INITIAL_PASSWORD="<printed-password>" SETUP_TOKEN="<printed-setup-token>" pnpm r
 ## Manual Browser Setup & Simulated Inbound Mail
 
 1. Open <http://127.0.0.1:8787>.
-2. Sign in as `admin@example.com` (or your configured `ADMIN_EMAIL`) using the initial password and `SETUP_TOKEN` printed by `pnpm setup:local`.
+2. Append `?setup=true` to the URL and sign in as `admin@example.com` (or your configured `ADMIN_EMAIL`) using the initial password and `SETUP_TOKEN` printed by `pnpm setup:local`.
 3. Add the displayed TOTP secret to an authenticator app, enter its 6-digit code, choose a new password (at least 12 characters), and save the recovery codes offline.
 4. Open **Settings → Security** as the administrator to create an invitation or generate **App Tokens** (`mw_jmap_...`) for JMAP clients and MCP. An unused invitation expires after 24 hours, and disabling an account revokes its active sessions.
 5. Add a mailbox address in **Settings → Aliases** (or click **+ Temp** in the sidebar), then simulate inbound delivery:

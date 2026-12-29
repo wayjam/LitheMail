@@ -48,8 +48,27 @@ app.get("/api/realtime", async (c) => {
   return hub.fetch(hubRequest);
 });
 
+let checkedInitialSetup = false;
+
 export default {
   async fetch(request: Request, rawEnv: Env, ctx: ExecutionContext) {
+    if (!checkedInitialSetup) {
+      checkedInitialSetup = true;
+      ctx.waitUntil(
+        rawEnv.DB.prepare("SELECT 1 FROM auth_account WHERE id = 1")
+          .first()
+          .then((row) => {
+            if (!row) {
+              const setupBase =
+                rawEnv.PUBLIC_URL?.trim().replace(/\/+$/, "") || new URL(request.url).origin;
+              console.log(
+                `[lithemail] admin account not initialized — open ${setupBase}/?setup=true to complete first-time setup`,
+              );
+            }
+          })
+          .catch(() => {}),
+      );
+    }
     const d1Session = withD1ReadSession(rawEnv, request);
     const env = d1Session?.env ?? rawEnv;
     const response = await app.fetch(request, env, ctx);
