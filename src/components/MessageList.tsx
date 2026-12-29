@@ -325,8 +325,8 @@ export function MessageList(props: MessageListProps) {
   const isSwitching = () => props.loading && props.messages.length > 0;
   const displaySearchQuery = () => props.searchQuery.trim() || props.activeSearch;
   const showAliasTag = createMemo(() => props.folder === "inbox" && !props.selectedAddress);
-  const knownAddressSet = createMemo(
-    () => new Set(props.addresses.map((item) => item.address.toLowerCase())),
+  const knownAddressMap = createMemo(
+    () => new Map(props.addresses.map((item) => [item.address.toLowerCase(), item])),
   );
   const ownDomains = createMemo(() => {
     const domains = new Set<string>();
@@ -340,13 +340,14 @@ export function MessageList(props: MessageListProps) {
     }
     return domains;
   });
-  const hasMultipleDomains = createMemo(() => ownDomains().size > 1);
 
-  function resolveAliasTag(item: MailSummary): { label: string; full: string } | null {
+  function resolveAliasMeta(
+    item: MailSummary,
+  ): { local: string; domain: string; full: string; kind: AddressItem["kind"] } | null {
     let full = item.alias?.trim() || "";
+    const known = knownAddressMap();
     if (!full || !full.includes("@")) {
       full = "";
-      const known = knownAddressSet();
       if (known.size > 0) {
         const fields = [item.to, item.cc, item.bcc];
         outer: for (const field of fields) {
@@ -370,11 +371,12 @@ export function MessageList(props: MessageListProps) {
       }
     }
     if (!full || !full.includes("@")) return null;
+    const matched = known.get(full.toLowerCase());
+    if (matched?.isDefault) return null;
     const at = full.lastIndexOf("@");
     const local = at > 0 ? full.slice(0, at) : full;
-    const fullDomain = at > 0 ? full.slice(at + 1).toLowerCase() : "";
-    const label = !hasMultipleDomains() && ownDomains().has(fullDomain) ? local : full;
-    return { label, full };
+    const domain = at > 0 ? full.slice(at) : "";
+    return { local, domain, full, kind: matched?.kind };
   }
 
   return (
@@ -855,17 +857,27 @@ export function MessageList(props: MessageListProps) {
                                 <span class="message-preview">
                                   {item.preview || "No preview available."}
                                 </span>
-                                <Show when={showAliasTag() ? resolveAliasTag(item) : null}>
-                                  {(tag) => (
-                                    <span
-                                      class="message-alias-tag"
-                                      title={`Delivered to ${tag().full}`}
-                                    >
-                                      {tag().label}
-                                    </span>
-                                  )}
-                                </Show>
                               </span>
+                              <Show when={showAliasTag() ? resolveAliasMeta(item) : null}>
+                                {(meta) => (
+                                  <span
+                                    class="message-alias-meta"
+                                    title={`Delivered to ${meta().full}`}
+                                  >
+                                    <Show when={meta().kind === "temp"}>
+                                      <span class="message-alias-dot is-temp" aria-hidden="true" />
+                                    </Show>
+                                    <Show when={meta().kind === "auto"}>
+                                      <span class="message-alias-dot is-auto" aria-hidden="true" />
+                                    </Show>
+                                    <span class="message-alias-kw">to</span>
+                                    <span class="message-alias-address">
+                                      <span class="message-alias-local">{meta().local}</span>
+                                      <span class="message-alias-domain">{meta().domain}</span>
+                                    </span>
+                                  </span>
+                                )}
+                              </Show>
                             </span>
                           </button>
                         </li>
