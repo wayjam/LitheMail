@@ -125,29 +125,32 @@ Implemented using CSS `color-scheme: light dark` and `light-dark(light, dark)` f
 
 ## 3. Typography & Hierarchy
 
-### 3.1 Font Stack
+### 3.1 Font Stack & Rendering
 
-- **Sans**: `"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`
-- **Mono**: `"Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace`
+- **Sans**: `"Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif` (self-hosted via `@fontsource-variable/geist`)
+- **Mono**: `"Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace` (self-hosted via `@fontsource-variable/geist-mono`)
+- **Inline Mono Optical Scaling**: Scale embedded monospace text (`.mono`, `code`, `pre`) to `0.875em` (with `pre code { font-size: 1em }`) so wide monospace glyphs match the visual weight and x-height of proportional body text.
+- **Mixed CJK & Rendering Polish**: Enable `font-kerning: normal`, `text-autospace: normal` (automatic quarter-em CJK/Latin spacing), `-webkit-font-smoothing: antialiased`, and `-moz-osx-font-smoothing: grayscale`.
 
 ### 3.2 Strict Three-Weight System
 
-Restrict weights strictly to `400`, `500`, and `600` (never use `300` light body text or non-standard weights like `450` / `550` / `620`):
+Restrict weights strictly to `400`, `500`, and `600` (never use `300` light body text or non-standard weights like `450` / `550` / `620` / `700`):
 
 - **`400` (Regular)**: Body copy, plain-text messages, previews, input values, helper copy.
 - **`500` (Medium)**: Buttons, navigation items, form labels, read senders, filters.
-- **`600` (Semibold)**: Page titles, message subjects in reader, unread senders and unread subjects.
+- **`600` (Semibold)**: Page titles, message subjects in reader, unread senders and unread subjects, active alias selection.
 
-### 3.3 Type Scale
+### 3.3 Type Scale, Tracking & Line Wrapping
 
 | Role | Size | Line Height | Weight | Tracking | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Reader Subject / Auth H1 | `20px` (`1.25rem`) | `1.3` | `600` | `-0.025em` | Tight editorial heading (`19px` on mobile) |
-| Pane / Settings Title | `15px` (`0.9375rem`) | `1.35` | `600` | `-0.015em` | List header and settings view title |
-| Section Heading | `14px` (`0.875rem`) | `1.4` | `600` | `-0.01em` | Settings section heading |
-| Body / Plain Email | `14px` (`0.875rem`) | `1.7` | `400` | `0` | Centered reading column `max-width: 720px` (`68ch`) |
-| UI Control / List Row | `13px` (`0.8125rem`) | `1.45` | `400` / `500` / `600` | `0` | Sidebar, message list rows, buttons |
+| Reader Subject / Auth H1 | `20px` (`1.25rem`) | `1.28` | `600` | `-0.025em` | Tight editorial heading (`19px` on mobile), `text-wrap: balance` |
+| Pane / Settings Title | `15px–16px` | `1.3` | `600` | `-0.015em` | List header and settings view title, `text-wrap: balance` |
+| Section Heading | `14px` (`0.875rem`) | `1.4` | `600` | `-0.01em` | Settings section heading, `text-wrap: balance` |
+| Body / Plain Email | `15px` (`0.9375rem`) | `1.65` | `400` | `-0.011em` | Reading measure `max-width: 65ch`, `text-wrap: pretty` |
+| UI Control / List Row | `13px–14px` | `1.4–1.5` | `400` / `500` / `600` | `-0.006em` | Keep `overflow: hidden` rows at `line-height >= 1.35` to avoid clipping descenders |
 | Meta / Mono / Badge | `12px` (`0.75rem`) | `1.35` | `400` / `500` | `0` | Timestamps, addresses, aliases, sizes, table headers |
+| Uppercase Micro-Label | `11px` (`0.6875rem`) | `1.35` | `500` | `0.085em` | Section headers and verification code labels |
 | Verification Code / TOTP | `18px–20px` | `1.2` | `600` | `0.12em` | Always `Geist Mono` + `tabular-nums` |
 
 > **Tabular Numerics Rule**: Apply `font-variant-numeric: tabular-nums` to all unread counts, timestamps, attachment sizes, delivery logs, verification codes, TOTP secrets, and recovery codes.

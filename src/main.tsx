@@ -1,3 +1,5 @@
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "@ui-sdk/core/web.css";
 import "./styles.css";
 import { render } from "@solidjs/web";

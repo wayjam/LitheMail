@@ -30,25 +30,40 @@ const SANDBOX_STYLE = `
     overflow-y: hidden;
     background: light-dark(#fcfcfa, #171715);
     color: light-dark(#181816, #f2f1ec);
-    font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    font-size: 14px;
+    font-family: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", Roboto, sans-serif;
+    font-size: 15px;
     font-weight: 400;
-    line-height: 1.7;
+    line-height: 1.65;
+    letter-spacing: -0.011em;
+    font-kerning: normal;
+    text-autospace: normal;
     overflow-wrap: anywhere;
     word-break: break-word;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
   body {
     padding: 16px 20px 24px;
+  }
+  h1, h2, h3, h4 {
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+  p, li, blockquote {
+    text-wrap: pretty;
   }
   img {
     max-width: 100%;
     height: auto;
   }
   pre, code {
-    font-family: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 0.9em;
+    font-family: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.875em;
     white-space: pre-wrap;
+  }
+  pre code {
+    font-size: 1em;
   }
   table {
     max-width: 100%;
