@@ -41,6 +41,8 @@ export interface MessageReaderProps {
   folder: Folder;
   previewSummary?: MailSummary | null;
   message: MailDetail | null;
+  threadMessages?: MailDetail[];
+  onSelectThreadMessage?: (id: string) => void;
   loading: boolean;
   moving: boolean;
   error: string | null;
@@ -481,6 +483,62 @@ export function MessageReader(props: MessageReaderProps) {
                     <Show when={msg().id} keyed>
                       <div class="reader-sheet">
                         <h2 class="reader-subject">{msg().subject || "(No subject)"}</h2>
+
+                        <Show when={(props.threadMessages?.length ?? 0) > 1}>
+                          <nav
+                            class="reader-thread-bar"
+                            aria-label={`Conversation thread (${props.threadMessages?.length} messages)`}
+                          >
+                            <div class="reader-thread-header">
+                              <span>Conversation</span>
+                              <span class="reader-thread-count">
+                                {props.threadMessages?.length} messages
+                              </span>
+                            </div>
+                            <ol class="reader-thread-list">
+                              <For each={props.threadMessages}>
+                                {(item) => {
+                                  const isCurrent = () => item.id === msg().id;
+                                  const itemParty = () =>
+                                    item.originalFolder === "sent" ||
+                                    item.originalFolder === "drafts"
+                                      ? `To: ${displayCorrespondent(item.to || "(No recipient)")}`
+                                      : displayCorrespondent(item.from);
+                                  return (
+                                    <li>
+                                      <button
+                                        type="button"
+                                        class={[
+                                          "reader-thread-item",
+                                          { "is-active": isCurrent(), "is-unread": item.unread },
+                                        ]}
+                                        aria-current={isCurrent() ? "true" : undefined}
+                                        onClick={() => {
+                                          if (!isCurrent()) {
+                                            props.onSelectThreadMessage?.(item.id);
+                                          }
+                                        }}
+                                      >
+                                        <span class="reader-thread-sender truncate">
+                                          {itemParty()}
+                                        </span>
+                                        <Show when={item.folder === "sent"}>
+                                          <span class="reader-thread-folder">Sent</span>
+                                        </Show>
+                                        <span class="reader-thread-preview truncate">
+                                          {item.preview || "(No preview)"}
+                                        </span>
+                                        <time class="reader-thread-date" datetime={item.date}>
+                                          {formatListDate(item.date)}
+                                        </time>
+                                      </button>
+                                    </li>
+                                  );
+                                }}
+                              </For>
+                            </ol>
+                          </nav>
+                        </Show>
 
                         <div class="reader-meta-block">
                           <div class="reader-meta-row">

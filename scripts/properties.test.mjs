@@ -524,3 +524,141 @@ test("router: parseMailtoHref and parseLaunchAction handle protocol, compose, an
   });
   assert.equal(parseLaunchAction({ pathname: "/", search: "?q=test", hash: "" }), null);
 });
+
+test("JMAP threading: Email/query collapseThreads, Email/get xThreadCount, and Thread/get", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { applyMigrations, createFsAssets, createFsR2, createNodeApp, createSqliteD1 } =
+    await import("../dist-server/node.mjs");
+
+  const dir = await mkdtemp(join(tmpdir(), "mw-thread-"));
+  const sqlite = createSqliteD1(join(dir, "test.sqlite"));
+  try {
+    await applyMigrations(sqlite.raw, "migrations");
+
+    const env = {
+      DB: sqlite.db,
+      MAIL: createFsR2(join(dir, "r2")),
+      ASSETS: createFsAssets("dist"),
+      MAIL_DOMAIN: "example.test",
+      ADMIN_EMAIL: "admin@example.test",
+    };
+
+    const rawSession = "b".repeat(64);
+    const sessionHash = createHash("sha256").update(rawSession).digest("hex");
+    sqlite.raw.exec(`
+      INSERT INTO auth_account (id, email, password_hash, totp_secret, last_totp_step, disabled)
+      VALUES (1, NULL, 'hash', 'secret', 0, 0);
+      INSERT INTO auth_tokens (token_hash, kind, expires_at, account_id)
+      VALUES ('${sessionHash}', 'session', unixepoch() + 3600, 1);
+      INSERT INTO mail_addresses (address, is_default, account_id, enabled, kind)
+      VALUES ('box@example.test', 1, 1, 1, 'permanent');
+
+      INSERT INTO mail_messages (
+        id, folder, alias, sender, recipients, subject, preview, date, unread,
+        text_body, html_body, size, account_id, moved_folder, thread_id
+      ) VALUES
+        ('m1', 'inbox', 'box@example.test', 'alice@example.test', 'box@example.test',
+         'Thread A', 'First message', '2026-12-30T10:00:00.000Z', 0, 'First', '', 100, 1, NULL, 'thr-a'),
+        ('m2', 'inbox', 'box@example.test', 'bob@example.test', 'box@example.test',
+         'Re: Thread A', 'Second message', '2026-12-30T11:00:00.000Z', 1, 'Second', '', 100, 1, NULL, 'thr-a'),
+        ('m3', 'inbox', 'box@example.test', 'alice@example.test', 'box@example.test',
+         'Re: Thread A (trashed)', 'Trashed reply', '2026-12-30T12:00:00.000Z', 0, 'Trashed', '', 100, 1, 'trash', 'thr-a'),
+        ('m4', 'inbox', 'box@example.test', 'carol@example.test', 'box@example.test',
+         'Standalone', 'Single message', '2026-12-30T10:30:00.000Z', 1, 'Single', '', 100, 1, NULL, 'thr-b');
+    `);
+
+    const { app } = createNodeApp();
+    const ctx = {
+      waitUntil(promise) {
+        promise.catch(() => {});
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    const jmapCall = async (methodCalls) => {
+      const res = await app.fetch(
+        new Request("http://localhost/jmap/api", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost",
+            Cookie: `lithemail_session=${rawSession}`,
+          },
+          body: JSON.stringify({
+            using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+            methodCalls,
+          }),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+
+    // 1. Collapsed query returns only newest message per thread (m2 for thr-a, m4 for thr-b)
+    const collapsed = await jmapCall([
+      [
+        "Email/query",
+        {
+          accountId: "1",
+          filter: { inMailbox: "inbox" },
+          sort: [{ property: "receivedAt", isAscending: false }],
+          collapseThreads: true,
+          calculateTotal: true,
+        },
+        "q1",
+      ],
+      [
+        "Email/get",
+        {
+          accountId: "1",
+          "#ids": { resultOf: "q1", name: "Email/query", path: "/ids" },
+          properties: ["id", "threadId", "xThreadCount", "subject"],
+        },
+        "g1",
+      ],
+    ]);
+    assert.deepEqual(collapsed.methodResponses[0][1].ids, ["m2", "m4"]);
+    assert.equal(collapsed.methodResponses[0][1].total, 2);
+
+    const list = collapsed.methodResponses[1][1].list;
+    const m2 = list.find((item) => item.id === "m2");
+    const m4 = list.find((item) => item.id === "m4");
+    assert.equal(m2?.threadId, "thr-a");
+    // Trashed m3 is excluded from xThreadCount, so thr-a has 2 active messages (m1, m2)
+    assert.equal(m2?.xThreadCount, 2);
+    assert.equal(m4?.xThreadCount, 1);
+
+    // 2. Uncollapsed query returns all 3 inbox messages
+    const uncollapsed = await jmapCall([
+      [
+        "Email/query",
+        {
+          accountId: "1",
+          filter: { inMailbox: "inbox" },
+          sort: [{ property: "receivedAt", isAscending: false }],
+          collapseThreads: false,
+          calculateTotal: true,
+        },
+        "q2",
+      ],
+    ]);
+    assert.deepEqual(uncollapsed.methodResponses[0][1].ids, ["m2", "m4", "m1"]);
+    assert.equal(uncollapsed.methodResponses[0][1].total, 3);
+
+    // 3. Thread/get returns ordered emailIds for thr-a (excluding trashed m3 if filtered, or ordered chronologically)
+    const threadRes = await jmapCall([["Thread/get", { accountId: "1", ids: ["thr-a"] }, "t1"]]);
+    const threadObj = threadRes.methodResponses[0][1].list[0];
+    assert.equal(threadObj.id, "thr-a");
+    assert.ok(threadObj.emailIds.includes("m1"));
+    assert.ok(threadObj.emailIds.includes("m2"));
+  } finally {
+    sqlite.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

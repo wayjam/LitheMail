@@ -549,11 +549,12 @@ export async function getMailList(params: {
   address?: string;
   query?: string;
   unreadOnly?: boolean;
+  collapseThreads?: boolean;
   before?: string | null;
 }): Promise<MailListResponse> {
   requireAuth();
   const q = params.query?.trim().toLowerCase() ?? "";
-  const filtered = demoMessages.filter((msg) => {
+  let filtered = demoMessages.filter((msg) => {
     if (msg.folder !== params.folder) return false;
     if (params.address && !msg.to.toLowerCase().includes(params.address.toLowerCase()))
       return false;
@@ -564,6 +565,23 @@ export async function getMailList(params: {
     }
     return true;
   });
+
+  const threadCounts = new Map<string, number>();
+  for (const msg of demoMessages) {
+    if (msg.folder === "trash") continue;
+    const tid = msg.threadId ?? `t-${msg.id}`;
+    threadCounts.set(tid, (threadCounts.get(tid) ?? 0) + 1);
+  }
+
+  if (params.collapseThreads) {
+    const seenThreads = new Set<string>();
+    filtered = filtered.filter((msg) => {
+      const tid = msg.threadId ?? `t-${msg.id}`;
+      if (seenThreads.has(tid)) return false;
+      seenThreads.add(tid);
+      return true;
+    });
+  }
 
   const unreadByAlias: Record<string, number> = {};
   let inboxUnread = 0;
@@ -576,7 +594,14 @@ export async function getMailList(params: {
   }
 
   return {
-    messages: filtered.map(({ text: _t, html: _h, attachments: _a, hasRaw: _r, ...sum }) => sum),
+    messages: filtered.map(({ text: _t, html: _h, attachments: _a, hasRaw: _r, ...sum }) => {
+      const tid = sum.threadId ?? `t-${sum.id}`;
+      return {
+        ...sum,
+        threadId: tid,
+        threadCount: threadCounts.get(tid) ?? 1,
+      };
+    }),
     next: null,
     counts: {
       total: filtered.length,
@@ -591,7 +616,20 @@ export async function getMailDetail(id: string): Promise<MailDetail> {
   requireAuth();
   const found = demoMessages.find((m) => m.id === id);
   if (!found) throw new ApiError(404, "Message not found.");
-  return { ...found };
+  const tid = found.threadId ?? `t-${found.id}`;
+  const threadCount = demoMessages.filter(
+    (m) => m.folder !== "trash" && (m.threadId ?? `t-${m.id}`) === tid,
+  ).length;
+  return { ...found, threadId: tid, threadCount };
+}
+
+export async function getThreadMessages(threadId: string): Promise<MailDetail[]> {
+  requireAuth();
+  if (!threadId) return [];
+  return demoMessages
+    .filter((m) => m.folder !== "trash" && (m.threadId ?? `t-${m.id}`) === threadId)
+    .map((m) => ({ ...m, threadId }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function markMailRead(id: string): Promise<void> {

@@ -432,8 +432,14 @@ function mapJmapEmailToSummary(email: Record<string, unknown>): MailSummary {
   const originalFolder =
     (email.xOriginalFolder as "inbox" | "sent" | "drafts") ??
     (folder === "sent" ? "sent" : folder === "drafts" ? "drafts" : "inbox");
+  const threadCount =
+    typeof email.xThreadCount === "number" && email.xThreadCount > 0
+      ? email.xThreadCount
+      : undefined;
   return {
     id: String(email.id ?? ""),
+    threadId: typeof email.threadId === "string" && email.threadId ? email.threadId : undefined,
+    threadCount,
     alias: typeof email.xAlias === "string" && email.xAlias ? email.xAlias : undefined,
     from: formatJmapAddresses(email.from),
     to: formatJmapAddresses(email.to),
@@ -448,11 +454,48 @@ function mapJmapEmailToSummary(email: Record<string, unknown>): MailSummary {
   };
 }
 
+function mapJmapEmailToDetail(email: Record<string, unknown>): MailDetail {
+  const summary = mapJmapEmailToSummary(email);
+  const bodyValues = (email.bodyValues as Record<string, { value?: string }>) ?? {};
+  const textPartId =
+    Array.isArray(email.textBody) && email.textBody[0]
+      ? (email.textBody[0] as { partId?: string }).partId
+      : undefined;
+  const htmlPartId =
+    Array.isArray(email.htmlBody) && email.htmlBody[0]
+      ? (email.htmlBody[0] as { partId?: string }).partId
+      : undefined;
+
+  const rawAtts = Array.isArray(email.attachments)
+    ? (email.attachments as Array<Record<string, unknown>>)
+    : [];
+  const attachments = rawAtts.map((att) => {
+    const blobId = String(att.blobId ?? "");
+    const pos = blobId.startsWith("att:") ? (blobId.split(":")[2] ?? "") : String(att.partId ?? "");
+    return {
+      id: pos,
+      name: String(att.name ?? "attachment"),
+      size: typeof att.size === "number" ? att.size : 0,
+      type: String(att.type ?? "application/octet-stream"),
+    };
+  });
+
+  return {
+    ...summary,
+    text: textPartId && bodyValues[textPartId] ? String(bodyValues[textPartId].value ?? "") : "",
+    html: htmlPartId && bodyValues[htmlPartId] ? String(bodyValues[htmlPartId].value ?? "") : "",
+    attachments,
+    hasRaw: email.xHasRaw === true,
+    listUnsubscribe: typeof email.xListUnsubscribe === "string" ? email.xListUnsubscribe : null,
+  };
+}
+
 export async function getMailList(params: {
   folder: Folder;
   address?: string;
   query?: string;
   unreadOnly?: boolean;
+  collapseThreads?: boolean;
   before?: string | null;
 }): Promise<MailListResponse> {
   const accountId = await ensureJmapAccountId();
@@ -473,6 +516,7 @@ export async function getMailList(params: {
         sort: [{ property: "receivedAt", isAscending: false }],
         limit: 30,
         calculateTotal: true,
+        ...(params.collapseThreads ? { collapseThreads: true } : {}),
         ...(params.before ? { xBeforeCursor: params.before } : {}),
       },
       "q",
@@ -484,6 +528,8 @@ export async function getMailList(params: {
         "#ids": { resultOf: "q", name: "Email/query", path: "/ids" },
         properties: [
           "id",
+          "threadId",
+          "xThreadCount",
           "mailboxIds",
           "keywords",
           "from",
@@ -546,40 +592,32 @@ export async function getMailDetail(id: string): Promise<MailDetail> {
     throw new ApiError(404, "Message not found.");
   }
 
-  const email = list[0];
-  const summary = mapJmapEmailToSummary(email);
-  const bodyValues = (email.bodyValues as Record<string, { value?: string }>) ?? {};
-  const textPartId =
-    Array.isArray(email.textBody) && email.textBody[0]
-      ? (email.textBody[0] as { partId?: string }).partId
-      : undefined;
-  const htmlPartId =
-    Array.isArray(email.htmlBody) && email.htmlBody[0]
-      ? (email.htmlBody[0] as { partId?: string }).partId
-      : undefined;
+  return mapJmapEmailToDetail(list[0]);
+}
 
-  const rawAtts = Array.isArray(email.attachments)
-    ? (email.attachments as Array<Record<string, unknown>>)
-    : [];
-  const attachments = rawAtts.map((att) => {
-    const blobId = String(att.blobId ?? "");
-    const pos = blobId.startsWith("att:") ? (blobId.split(":")[2] ?? "") : String(att.partId ?? "");
-    return {
-      id: pos,
-      name: String(att.name ?? "attachment"),
-      size: typeof att.size === "number" ? att.size : 0,
-      type: String(att.type ?? "application/octet-stream"),
-    };
-  });
+export async function getThreadMessages(threadId: string): Promise<MailDetail[]> {
+  if (!threadId) return [];
+  const accountId = await ensureJmapAccountId();
+  const res = await jmapCall([
+    ["Thread/get", { accountId, ids: [threadId] }, "t"],
+    [
+      "Email/get",
+      {
+        accountId,
+        "#ids": { resultOf: "t", name: "Thread/get", path: "/list/*/emailIds" },
+        fetchTextBodyValues: true,
+        fetchHTMLBodyValues: true,
+      },
+      "e",
+    ],
+  ]);
 
-  return {
-    ...summary,
-    text: textPartId && bodyValues[textPartId] ? String(bodyValues[textPartId].value ?? "") : "",
-    html: htmlPartId && bodyValues[htmlPartId] ? String(bodyValues[htmlPartId].value ?? "") : "",
-    attachments,
-    hasRaw: email.xHasRaw === true,
-    listUnsubscribe: typeof email.xListUnsubscribe === "string" ? email.xListUnsubscribe : null,
-  };
+  const eRes = res.methodResponses.find(([, , cid]) => cid === "e")?.[1] ?? {};
+  const list = Array.isArray(eRes.list) ? (eRes.list as Array<Record<string, unknown>>) : [];
+  return list
+    .map(mapJmapEmailToDetail)
+    .filter((item) => item.folder !== "trash")
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function markMailRead(id: string): Promise<void> {

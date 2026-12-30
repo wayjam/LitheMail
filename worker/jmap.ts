@@ -598,17 +598,31 @@ async function handleEmailQuery(
 
   const state = await getEntityState(env.DB, accountId, "Email");
   const calculateTotal = args.calculateTotal === true;
+  const collapseThreads = args.collapseThreads === true;
 
-  const listQuery = env.DB.prepare(
-    `SELECT id, date FROM mail_messages WHERE ${whereSql}${cursorClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-  ).bind(...queryParams, limit + 1, position);
+  const listQuery = collapseThreads
+    ? env.DB.prepare(
+        `WITH ranked AS (
+           SELECT id, date, size,
+                  ROW_NUMBER() OVER (PARTITION BY coalesce(thread_id, 't-' || id) ORDER BY ${orderBy}) AS rn
+           FROM mail_messages
+           WHERE ${whereSql}
+         )
+         SELECT id, date FROM ranked WHERE rn = 1${cursorClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      ).bind(...queryParams, limit + 1, position)
+    : env.DB.prepare(
+        `SELECT id, date FROM mail_messages WHERE ${whereSql}${cursorClause} ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
+      ).bind(...queryParams, limit + 1, position);
 
   if (calculateTotal) {
+    const countSql = collapseThreads
+      ? `SELECT count(DISTINCT coalesce(thread_id, 't-' || id)) AS total,
+                count(DISTINCT CASE WHEN unread = 1 THEN coalesce(thread_id, 't-' || id) END) AS unread
+         FROM mail_messages WHERE ${whereSql}`
+      : `SELECT count(*) AS total, coalesce(sum(unread), 0) AS unread FROM mail_messages WHERE ${whereSql}`;
     const [rowsRes, countRes] = await env.DB.batch([
       listQuery,
-      env.DB.prepare(
-        `SELECT count(*) AS total, coalesce(sum(unread), 0) AS unread FROM mail_messages WHERE ${whereSql}`,
-      ).bind(...params),
+      env.DB.prepare(countSql).bind(...params),
     ]);
     const rows = rowsRes.results as Array<{ id: string; date: string }>;
     const hasMore = rows.length > limit;
@@ -716,6 +730,24 @@ async function handleEmailGet(
 
   const needAttachments =
     !properties || properties.has("attachments") || properties.has("hasAttachment");
+  const needThreadCount = !properties || properties.has("xThreadCount");
+
+  const threadCountMap = new Map<string, number>();
+  if (needThreadCount && rows.length > 0) {
+    const tids = [...new Set(rows.map((r) => r.thread_id ?? `t-${r.id}`))];
+    const tidPlaceholders = tids.map(() => "?").join(", ");
+    const tcRes = await env.DB.prepare(
+      `SELECT coalesce(thread_id, 't-' || id) AS tid, count(*) AS cnt
+       FROM mail_messages
+       WHERE account_id = ? AND coalesce(thread_id, 't-' || id) IN (${tidPlaceholders}) AND mailbox != 'trash'
+       GROUP BY tid`,
+    )
+      .bind(accountId, ...tids)
+      .all<{ tid: string; cnt: number }>();
+    for (const tc of tcRes.results) {
+      threadCountMap.set(tc.tid, tc.cnt);
+    }
+  }
 
   const attachmentMap = new Map<string, Attachment[]>();
   if (needAttachments && rows.length > 0) {
@@ -820,6 +852,7 @@ async function handleEmailGet(
         xAlias: row.alias,
         xHasRaw: row.raw_key !== null,
         xListUnsubscribe: row.list_unsubscribe,
+        xThreadCount: Math.max(1, threadCountMap.get(row.thread_id ?? `t-${row.id}`) ?? 1),
       };
 
       if (!properties) return fullObj;

@@ -26,6 +26,7 @@ import {
   getMailDetail,
   getMailList,
   getSession,
+  getThreadMessages,
   markMailRead,
   markMailUnread,
   moveMail,
@@ -49,6 +50,7 @@ import { buildReplyQuote, buildReplySubject, extractEmailAddress, withBasePath }
 import {
   browserNotifications,
   supportsBrowserNotifications,
+  threadView,
   titleFlashOnNew,
   titleUnreadBadge,
 } from "./preferences";
@@ -62,6 +64,7 @@ import {
   syncRouteUrl,
 } from "./router";
 import { setSiteName, siteName } from "./site";
+import { type TabSyncController, createTabSync } from "./tab-sync";
 import type {
   AddressItem,
   AuthPhase,
@@ -85,6 +88,8 @@ const FOLDER_TITLES: Record<Folder, string> = {
 
 const SEARCH_DEBOUNCE_MS = 250;
 const BACKGROUND_REFRESH_MS = 30_000;
+const BACKGROUND_HIDDEN_REFRESH_MS = 120_000;
+const POLL_TICK_MS = 15_000;
 const FOREGROUND_REFRESH_MIN_GAP_MS = 5_000;
 
 function mergeHeadPage(
@@ -157,6 +162,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [checkedIds, setCheckedIds] = createSignal<Set<string>>(new Set());
   const [activeMessage, setActiveMessage] = createSignal<MailDetail | null>(null);
+  const [threadMessages, setThreadMessages] = createSignal<MailDetail[]>([]);
   const [readerLoading, setReaderLoading] = createSignal(false);
   const [movingMessage, setMovingMessage] = createSignal(false);
   const [readerError, setReaderError] = createSignal<string | null>(null);
@@ -198,6 +204,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   let disposed = false;
   let viewSeq = 0;
   let detailRequestSeq = 0;
+  let threadRequestSeq = 0;
   let readerPushedByUi = false;
   let settingsPushedByUi = false;
   let refreshInFlight = false;
@@ -212,6 +219,11 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   let realtimeReconnectTimer: number | undefined;
   let realtimeReconnectAttempt = 0;
   let realtimeConnected = false;
+  let realtimeConfig: { enabled: boolean; transport: "ws" | "sse" } = {
+    enabled: false,
+    transport: "ws",
+  };
+  let tabSync: TabSyncController | null = null;
 
   function clearSearchTimer() {
     if (searchTimer !== undefined) {
@@ -293,11 +305,18 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
-  function handleRealtimePayload(raw: string) {
+  function handleRealtimePayload(raw: string, options: { broadcast?: boolean } = {}) {
     try {
       const payload = JSON.parse(raw) as { type?: string; messageId?: string; alias?: string };
       if (payload.type === "mail.new" || payload.type === "state.changed") {
-        refreshAfterMailChange();
+        refreshAfterMailChange({ broadcast: false });
+        if (options.broadcast !== false) {
+          tabSync?.broadcastRealtimeEvent({
+            eventType: payload.type,
+            messageId: payload.messageId,
+            alias: payload.alias,
+          });
+        }
         if (payload.type === "mail.new") {
           lastRealtimeNotifyAt = Date.now();
           notifyNewMail({ messageId: payload.messageId, alias: payload.alias });
@@ -395,8 +414,12 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         setIsAdmin(session.authenticated === true && session.isAdmin === true);
         setUserEmail(session.email ?? "");
         setRecoveryCodesRemaining(session.recoveryCodesRemaining);
-        if (session.authenticated && session.realtimeEnabled) {
-          connectRealtime(session.realtimeTransport ?? "ws");
+        realtimeConfig = {
+          enabled: Boolean(session.authenticated && session.realtimeEnabled),
+          transport: session.realtimeTransport ?? "ws",
+        };
+        if (realtimeConfig.enabled && (!tabSync || tabSync.isLeader())) {
+          connectRealtime(realtimeConfig.transport);
         }
       }
     } catch {
@@ -437,14 +460,17 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       before?: string;
     } = {},
   ) {
+    const targetFolder = options.folder ?? folder();
     const targetAddress = options.address ?? selectedAddress();
     const targetQuery = options.query ?? searchQuery();
+    const collapseThreads = threadView() && targetFolder !== "drafts" && targetFolder !== "trash";
     return getMailList({
-      folder: options.folder ?? folder(),
+      folder: targetFolder,
       address: targetAddress || undefined,
       query: targetQuery || undefined,
       unreadOnly: options.unreadOnly ?? unreadOnly(),
       before: options.before,
+      collapseThreads,
     });
   }
 
@@ -561,8 +587,26 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     }
   }
 
-  function refreshAfterMailChange() {
+  async function loadThreadForDetail(detail: MailDetail) {
+    if (!threadView() || !detail.threadId || detail.folder === "drafts") {
+      setThreadMessages([]);
+      return;
+    }
+    const seq = ++threadRequestSeq;
+    try {
+      const list = await getThreadMessages(detail.threadId);
+      if (disposed || seq !== threadRequestSeq || selectedId() !== detail.id) return;
+      setThreadMessages(list);
+    } catch {
+      if (!disposed && seq === threadRequestSeq) setThreadMessages([]);
+    }
+  }
+
+  function refreshAfterMailChange(options: { broadcast?: boolean } = {}) {
     if (disposed) return;
+    if (options.broadcast !== false) {
+      tabSync?.broadcastMailChanged();
+    }
     if (listLoading() || loadingMore() || refreshInFlight) {
       void loadMessages();
     } else {
@@ -618,6 +662,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       setReaderError(null);
     }
 
+    if (!threadMessages().some((m) => m.id === id)) {
+      setThreadMessages([]);
+    }
+
     try {
       const detail = prefetchedDetail ?? (await detailPromise);
       if (disposed || seq !== detailRequestSeq) return;
@@ -625,6 +673,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         setActiveMessage(detail);
       }
       setReaderLoading(false);
+      void loadThreadForDetail(detail);
 
       if (options.syncFolder && detail.folder !== folder()) {
         readerPushedByUi = false;
@@ -667,9 +716,11 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
   function closeMessage(options: { syncUrl?: boolean; animate?: boolean } = {}) {
     const closingId = selectedId();
     detailRequestSeq += 1;
+    threadRequestSeq += 1;
     const applyClose = () => {
       setSelectedId(null);
       setActiveMessage(null);
+      setThreadMessages([]);
       setReaderError(null);
       setReaderLoading(false);
     };
@@ -1111,6 +1162,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         autoPurge: options.autoPurge,
       });
       await loadAddresses();
+      tabSync?.broadcastAddressesChanged();
       try {
         await navigator.clipboard.writeText(created.address);
         props.onNotify(`Created & copied ${created.address}`, "success");
@@ -1138,6 +1190,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     try {
       await setAddressEnabled(item.address, !item.enabled);
       await loadAddresses();
+      tabSync?.broadcastAddressesChanged();
       props.onNotify(`${item.address} ${item.enabled ? "disabled" : "enabled"}`, "success");
     } catch (error) {
       props.onNotify(
@@ -1196,8 +1249,54 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     },
   );
 
+  let initializedThreadView = false;
+  createEffect(
+    () => threadView(),
+    (enabled) => {
+      if (!initializedThreadView) {
+        initializedThreadView = true;
+        return;
+      }
+      void loadMessages();
+      const current = activeMessage();
+      if (current) {
+        if (enabled) void loadThreadForDetail(current);
+        else setThreadMessages([]);
+      }
+    },
+  );
+
   onSettled(() => {
     disposed = false;
+    tabSync = createTabSync({
+      onMessage: (msg) => {
+        if (disposed) return;
+        if (msg.type === "mail.changed") {
+          refreshAfterMailChange({ broadcast: false });
+        } else if (msg.type === "addresses.changed") {
+          void loadAddresses();
+        } else if (msg.type === "realtime.event") {
+          handleRealtimePayload(
+            JSON.stringify({
+              type: msg.eventType,
+              messageId: msg.messageId,
+              alias: msg.alias,
+            }),
+            { broadcast: false },
+          );
+        }
+      },
+      onLeaderChange: (leader) => {
+        if (disposed) return;
+        if (leader) {
+          if (realtimeConfig.enabled) {
+            connectRealtime(realtimeConfig.transport);
+          }
+        } else {
+          closeRealtime();
+        }
+      },
+    });
     const launchAction = parseLaunchAction(window.location);
     void loadSessionRole();
     const addressesReady = loadAddresses();
@@ -1263,17 +1362,21 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       }
     };
 
-    const triggerBackgroundRefresh = (minGapMs: number) => {
-      if (document.visibilityState !== "visible") return;
+    const triggerBackgroundRefresh = (minGapMs: number, allowHidden = false) => {
+      if (!allowHidden && document.visibilityState !== "visible") return;
       if (Date.now() - lastRefreshAt < minGapMs) return;
       void refreshMessages({ silent: true });
     };
 
     const intervalId = window.setInterval(() => {
-      if (!realtimeConnected) {
-        triggerBackgroundRefresh(BACKGROUND_REFRESH_MS - 1_000);
-      }
-    }, BACKGROUND_REFRESH_MS);
+      if (realtimeConnected) return;
+      if (tabSync && !tabSync.isLeader()) return;
+      const isVisible = document.visibilityState === "visible";
+      const minGap = isVisible
+        ? BACKGROUND_REFRESH_MS - 1_000
+        : BACKGROUND_HIDDEN_REFRESH_MS - 1_000;
+      triggerBackgroundRefresh(minGap, true);
+    }, POLL_TICK_MS);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -1384,6 +1487,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       document.title = siteName();
       clearSearchTimer();
       closeRealtime();
+      tabSync?.dispose();
+      tabSync = null;
       window.clearInterval(intervalId);
       window.removeEventListener("popstate", onPopState);
       document.removeEventListener("visibilitychange", onVisibilityChange);
@@ -1465,7 +1570,11 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         folder={folder()}
         previewSummary={selectedSummary()}
         message={activeMessage()}
+        threadMessages={threadMessages()}
         loading={readerLoading()}
+        onSelectThreadMessage={(id) => {
+          void openMessage(id, { animate: false });
+        }}
         moving={movingMessage()}
         error={readerError()}
         onBack={() => closeMessage()}
@@ -1523,12 +1632,14 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
           onOpenChange={(next) => setComposeOpen(next)}
           onSent={() => {
             props.onNotify("Message sent", "success");
+            tabSync?.broadcastMailChanged();
             if (folder() === "sent" || folder() === "drafts") {
               void refreshMessages({ silent: true });
             }
           }}
           onDraftSaved={() => {
             props.onNotify("Draft saved", "success");
+            tabSync?.broadcastMailChanged();
             if (folder() === "drafts") {
               void refreshMessages({ silent: true });
             }
@@ -1566,7 +1677,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
             setSettingsTab(tab);
             commitRoute({ settingsOpen: true, settingsTab: tab }, "replace");
           }}
-          onAddressesChanged={loadAddresses}
+          onAddressesChanged={async () => {
+            await loadAddresses();
+            tabSync?.broadcastAddressesChanged();
+          }}
           onLogout={handleLogout}
           onNotify={props.onNotify}
         />

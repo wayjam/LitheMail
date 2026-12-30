@@ -49,6 +49,8 @@ export interface AddressesResponse {
 
 export interface MailSummary {
   id: string;
+  threadId?: string;
+  threadCount?: number;
   alias?: string;
   from: string;
   to: string;

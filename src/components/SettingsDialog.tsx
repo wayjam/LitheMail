@@ -61,9 +61,11 @@ import {
   browserNotifications,
   setBodyFormatPreference,
   setBrowserNotifications,
+  setThreadView,
   setTitleFlashOnNew,
   setTitleUnreadBadge,
   supportsBrowserNotifications,
+  threadView,
   titleFlashOnNew,
   titleUnreadBadge,
 } from "../preferences";
@@ -1911,6 +1913,21 @@ function AppearanceSettings(props: { onNotify: SettingsDialogProps["onNotify"] }
           <SegmentedControlItem value="html">HTML</SegmentedControlItem>
           <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
         </SegmentedControl>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 class="sp-card-title">Conversation view</h3>
+          <p class="sp-card-subtitle">
+            Group replies into threaded conversations in your message list and reader.
+          </p>
+        </div>
+        <Switch
+          checked={threadView()}
+          onCheckedChange={(next) => setThreadView(next)}
+          aria-label="Group messages into conversations"
+        >
+          <SwitchThumb />
+        </Switch>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>

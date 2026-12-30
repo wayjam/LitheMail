@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 export type BodyFormatPreference = "html" | "plain";
 
 const BODY_FORMAT_KEY = "lithemail.bodyFormat";
+const THREAD_VIEW_KEY = "lithemail.threadView";
 const TITLE_UNREAD_KEY = "lithemail.titleUnreadBadge";
 const TITLE_FLASH_KEY = "lithemail.titleFlashOnNew";
 const BROWSER_NOTIFY_KEY = "lithemail.browserNotifications";
@@ -39,6 +40,7 @@ function writeBoolean(key: string, value: boolean): void {
 const [bodyFormatPreference, setBodyFormat] = createSignal<BodyFormatPreference>(
   readInitialBodyFormat(),
 );
+const [threadView, setThreadViewSignal] = createSignal<boolean>(readBoolean(THREAD_VIEW_KEY, true));
 const [titleUnreadBadge, setTitleUnreadSignal] = createSignal<boolean>(
   readBoolean(TITLE_UNREAD_KEY, true),
 );
@@ -49,7 +51,13 @@ const [browserNotifications, setBrowserNotificationsSignal] = createSignal<boole
   readBoolean(BROWSER_NOTIFY_KEY, false),
 );
 
-export { bodyFormatPreference, titleUnreadBadge, titleFlashOnNew, browserNotifications };
+export {
+  bodyFormatPreference,
+  threadView,
+  titleUnreadBadge,
+  titleFlashOnNew,
+  browserNotifications,
+};
 
 export function setBodyFormatPreference(next: BodyFormatPreference): void {
   setBodyFormat(next);
@@ -58,6 +66,11 @@ export function setBodyFormatPreference(next: BodyFormatPreference): void {
   } catch {
     // The preference still applies for the current page.
   }
+}
+
+export function setThreadView(next: boolean): void {
+  setThreadViewSignal(next);
+  writeBoolean(THREAD_VIEW_KEY, next);
 }
 
 export function setTitleUnreadBadge(next: boolean): void {

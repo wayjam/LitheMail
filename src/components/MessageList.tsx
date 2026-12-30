@@ -845,8 +845,18 @@ export function MessageList(props: MessageListProps) {
                             </span>
                             <span class="message-main">
                               <span class="message-row-top">
-                                <span class="message-correspondent truncate">
-                                  {correspondent(item)}
+                                <span class="message-correspondent-wrap">
+                                  <span class="message-correspondent truncate">
+                                    {correspondent(item)}
+                                  </span>
+                                  <Show when={(item.threadCount ?? 1) > 1}>
+                                    <span
+                                      class="message-thread-count"
+                                      title={`${item.threadCount} messages in conversation`}
+                                    >
+                                      {item.threadCount}
+                                    </span>
+                                  </Show>
                                 </span>
                                 <time class="message-date" datetime={item.date}>
                                   {formatListDate(item.date)}
