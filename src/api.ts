@@ -10,6 +10,7 @@ import type {
   AliasKind,
   AppTokenItem,
   CfDomainStatus,
+  DeliveryStatus,
   Folder,
   LoginResponse,
   MailDetail,
@@ -436,10 +437,20 @@ function mapJmapEmailToSummary(email: Record<string, unknown>): MailSummary {
     typeof email.xThreadCount === "number" && email.xThreadCount > 0
       ? email.xThreadCount
       : undefined;
+  const deliveryStatus =
+    typeof email.xDeliveryStatus === "string" && email.xDeliveryStatus
+      ? (email.xDeliveryStatus as DeliveryStatus)
+      : null;
+  const deliveryDetail =
+    typeof email.xDeliveryDetail === "string" && email.xDeliveryDetail
+      ? email.xDeliveryDetail
+      : null;
   return {
     id: String(email.id ?? ""),
     threadId: typeof email.threadId === "string" && email.threadId ? email.threadId : undefined,
     threadCount,
+    deliveryStatus,
+    deliveryDetail,
     alias: typeof email.xAlias === "string" && email.xAlias ? email.xAlias : undefined,
     from: formatJmapAddresses(email.from),
     to: formatJmapAddresses(email.to),
@@ -530,6 +541,8 @@ export async function getMailList(params: {
           "id",
           "threadId",
           "xThreadCount",
+          "xDeliveryStatus",
+          "xDeliveryDetail",
           "mailboxIds",
           "keywords",
           "from",

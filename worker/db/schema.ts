@@ -312,8 +312,14 @@ export const mailSubmissions = sqliteTable(
     fingerprint: text("fingerprint").notNull(),
     firstAttemptAt: integer("first_attempt_at"),
     providerId: text("provider_id"),
+    deliveryStatus: text("delivery_status"),
+    deliveryDetail: text("delivery_detail"),
+    deliveryUpdatedAt: integer("delivery_updated_at"),
   },
-  (table) => [primaryKey({ columns: [table.accountId, table.idempotencyKey] })],
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.idempotencyKey] }),
+    index("mail_submissions_provider_id").on(table.providerId),
+  ],
 );
 
 // Notifications

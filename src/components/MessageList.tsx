@@ -867,6 +867,26 @@ export function MessageList(props: MessageListProps) {
                                 <span class="message-preview">
                                   {item.preview || "No preview available."}
                                 </span>
+                                <Show when={props.folder === "sent" && item.deliveryStatus}>
+                                  {(status) => (
+                                    <span
+                                      class={`delivery-status-pill is-${status()}`}
+                                      title={item.deliveryDetail || `Delivery status: ${status()}`}
+                                    >
+                                      {status() === "delivered"
+                                        ? "Delivered"
+                                        : status() === "bounced"
+                                          ? "Bounced"
+                                          : status() === "complained"
+                                            ? "Spam report"
+                                            : status() === "delayed"
+                                              ? "Delayed"
+                                              : status() === "failed"
+                                                ? "Failed"
+                                                : "Sent"}
+                                    </span>
+                                  )}
+                                </Show>
                               </span>
                               <Show when={showAliasTag() ? resolveAliasMeta(item) : null}>
                                 {(meta) => (

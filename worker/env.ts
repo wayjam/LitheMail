@@ -44,6 +44,16 @@ export interface Env {
   ADMIN_PASSWORD_HASH?: string;
   SETUP_TOKEN?: string;
   RESEND_API_KEY?: string;
+  /** Optional JSON map of domain -> API key or { apiKey, from } for per-domain Resend routing. */
+  RESEND_DOMAIN_CONFIGS?: string;
+  /** Optional Svix signing secret (whsec_...) for POST /api/webhooks/resend. */
+  RESEND_WEBHOOK_SECRET?: string;
+  /** Optional JSON array of Svix signing secrets for multi-domain or secret rotation. */
+  RESEND_WEBHOOK_SECRETS?: string;
+  /** Optional per-minute outbound send limit per account (default: 10). */
+  OUTBOUND_LIMIT_PER_MINUTE?: string;
+  /** Optional per-UTC-day outbound send limit per account (default: 200). */
+  OUTBOUND_LIMIT_PER_DAY?: string;
   NOTIFICATION_SECRET?: string;
   PUBLIC_URL?: string;
   CF_API_TOKEN?: string;

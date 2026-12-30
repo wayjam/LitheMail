@@ -47,10 +47,14 @@ export interface AddressesResponse {
   tempPurgeGraceSeconds?: number;
 }
 
+export type DeliveryStatus = "sent" | "delayed" | "delivered" | "bounced" | "complained" | "failed";
+
 export interface MailSummary {
   id: string;
   threadId?: string;
   threadCount?: number;
+  deliveryStatus?: DeliveryStatus | null;
+  deliveryDetail?: string | null;
   alias?: string;
   from: string;
   to: string;

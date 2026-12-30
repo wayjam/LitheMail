@@ -15,8 +15,6 @@ import {
   type OriginalFolder,
   RESEND_KEY_LIFETIME,
   RESEND_TIMEOUT,
-  SEND_LIMIT,
-  SEND_WINDOW,
   type Thread,
   type Upload,
   attachmentInfo,
@@ -35,6 +33,12 @@ import { mintMessageId, resolveOutboundProvider, sendOutbound } from "./outbound
 import type { AppEnv } from "./types";
 
 const encoder = new TextEncoder();
+
+function parsePositiveInt(raw: string | undefined, fallback: number): number {
+  if (!raw?.trim()) return fallback;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 const CORE_CAPABILITY = "urn:ietf:params:jmap:core";
 const MAIL_CAPABILITY = "urn:ietf:params:jmap:mail";
@@ -731,6 +735,31 @@ async function handleEmailGet(
   const needAttachments =
     !properties || properties.has("attachments") || properties.has("hasAttachment");
   const needThreadCount = !properties || properties.has("xThreadCount");
+  const needDeliveryStatus =
+    !properties || properties.has("xDeliveryStatus") || properties.has("xDeliveryDetail");
+
+  const deliveryMap = new Map<string, { status: string | null; detail: string | null }>();
+  if (needDeliveryStatus && rows.length > 0) {
+    const sentIds = rows.filter((r) => r.folder === "sent").map((r) => r.id);
+    if (sentIds.length > 0) {
+      const sentPlaceholders = sentIds.map(() => "?").join(", ");
+      const dsRes = await env.DB.prepare(
+        `SELECT message_id, delivery_status, delivery_detail FROM mail_submissions WHERE account_id = ? AND message_id IN (${sentPlaceholders})`,
+      )
+        .bind(accountId, ...sentIds)
+        .all<{
+          message_id: string;
+          delivery_status: string | null;
+          delivery_detail: string | null;
+        }>();
+      for (const ds of dsRes.results) {
+        deliveryMap.set(ds.message_id, {
+          status: ds.delivery_status,
+          detail: ds.delivery_detail,
+        });
+      }
+    }
+  }
 
   const threadCountMap = new Map<string, number>();
   if (needThreadCount && rows.length > 0) {
@@ -853,6 +882,8 @@ async function handleEmailGet(
         xHasRaw: row.raw_key !== null,
         xListUnsubscribe: row.list_unsubscribe,
         xThreadCount: Math.max(1, threadCountMap.get(row.thread_id ?? `t-${row.id}`) ?? 1),
+        xDeliveryStatus: deliveryMap.get(row.id)?.status ?? null,
+        xDeliveryDetail: deliveryMap.get(row.id)?.detail ?? null,
       };
 
       if (!properties) return fullObj;
@@ -1624,24 +1655,55 @@ async function handleEmailSubmissionSet(
         let providerId = submission.provider_id;
         let outboundMessageId: string | null = null;
         if (!providerId) {
-          resolveOutboundProvider(env);
+          resolveOutboundProvider(env, from);
           const now = Date.now();
+          const perMinuteLimit = parsePositiveInt(env.OUTBOUND_LIMIT_PER_MINUTE, 10);
+          const perDayLimit = parsePositiveInt(env.OUTBOUND_LIMIT_PER_DAY, 200);
+          const minuteWindowStart = now - 60_000;
+          const utcNow = new Date(now);
+          const dayWindowStart = Date.UTC(
+            utcNow.getUTCFullYear(),
+            utcNow.getUTCMonth(),
+            utcNow.getUTCDate(),
+          );
           const attempt = await env.DB.prepare(`
             UPDATE mail_submissions SET first_attempt_at = COALESCE(first_attempt_at, ?1)
             WHERE account_id = ?2 AND idempotency_key = ?3 AND (
               first_attempt_at IS NOT NULL OR (
-                SELECT COUNT(*) FROM mail_submissions WHERE account_id = ?2 AND first_attempt_at > ?4
-              ) < ?5
+                (SELECT COUNT(*) FROM mail_submissions WHERE account_id = ?2 AND first_attempt_at > ?4) < ?5
+                AND (SELECT COUNT(*) FROM mail_submissions WHERE account_id = ?2 AND first_attempt_at >= ?6) < ?7
+              )
             )
             RETURNING first_attempt_at, provider_id
           `)
-            .bind(now, accountId, idempKey, now - SEND_WINDOW, SEND_LIMIT)
+            .bind(
+              now,
+              accountId,
+              idempKey,
+              minuteWindowStart,
+              perMinuteLimit,
+              dayWindowStart,
+              perDayLimit,
+            )
             .first<{ first_attempt_at: number; provider_id: string | null }>();
-          if (!attempt)
+          if (!attempt) {
+            const minuteRow = await env.DB.prepare(
+              "SELECT COUNT(*) AS cnt, MIN(first_attempt_at) AS oldest FROM mail_submissions WHERE account_id = ? AND first_attempt_at > ?",
+            )
+              .bind(accountId, minuteWindowStart)
+              .first<{ cnt: number; oldest: number | null }>();
+            const hitMinute = (minuteRow?.cnt ?? 0) >= perMinuteLimit;
+            const retryAfter = hitMinute
+              ? Math.max(1, Math.ceil(((minuteRow?.oldest ?? now) + 60_000 - now) / 1000))
+              : Math.max(1, Math.ceil((dayWindowStart + 86_400_000 - now) / 1000));
             throw new HttpError(
               429,
-              "This account reached its hourly send limit. Try again later.",
+              hitMinute
+                ? `Send rate limit reached (${perMinuteLimit}/minute). Try again in ${retryAfter}s.`
+                : `Daily send limit reached (${perDayLimit}/day). Try again tomorrow.`,
+              { "Retry-After": String(retryAfter) },
             );
+          }
           if (attempt.provider_id) {
             providerId = attempt.provider_id;
           } else {

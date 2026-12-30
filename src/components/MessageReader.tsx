@@ -581,6 +581,30 @@ export function MessageReader(props: MessageReaderProps) {
                                     <span class="reader-to">Cc: {msg().cc}</span>
                                   </Show>
                                   <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
+                                  <Show
+                                    when={msg().originalFolder === "sent" && msg().deliveryStatus}
+                                  >
+                                    {(status) => (
+                                      <span
+                                        class={`delivery-status-pill is-${status()}`}
+                                        title={
+                                          msg().deliveryDetail || `Delivery status: ${status()}`
+                                        }
+                                      >
+                                        {status() === "delivered"
+                                          ? "Delivered"
+                                          : status() === "bounced"
+                                            ? "Bounced"
+                                            : status() === "complained"
+                                              ? "Spam report"
+                                              : status() === "delayed"
+                                                ? "Delayed"
+                                                : status() === "failed"
+                                                  ? "Failed"
+                                                  : "Sent"}
+                                      </span>
+                                    )}
+                                  </Show>
                                   <Show when={msg().listUnsubscribe}>
                                     {(unsub) => (
                                       <a

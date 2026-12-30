@@ -1850,6 +1850,42 @@ textarea:focus-visible,
   color: var(--fg-secondary);
 }
 
+.delivery-status-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 1.125rem;
+  padding: 0 0.375rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-recessed);
+  color: var(--fg-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.delivery-status-pill.is-delivered {
+  border-color: color-mix(in srgb, var(--signal-green) 28%, transparent);
+  background: var(--signal-green-subtle);
+  color: var(--signal-green);
+}
+
+.delivery-status-pill.is-delayed {
+  border-color: color-mix(in srgb, var(--signal-amber) 30%, transparent);
+  background: var(--signal-amber-subtle);
+  color: var(--signal-amber);
+}
+
+.delivery-status-pill.is-bounced,
+.delivery-status-pill.is-failed,
+.delivery-status-pill.is-complained {
+  border-color: color-mix(in srgb, var(--signal-red) 30%, transparent);
+  background: var(--signal-red-subtle);
+  color: var(--signal-red);
+}
+
 .message-row-wrap.is-appended {
   animation: message-row-enter 220ms var(--ease-ui) var(--row-enter-delay, 0ms) both;
 }

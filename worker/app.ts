@@ -16,6 +16,7 @@ import { passkeyRoutes } from "./passkey";
 import { drainRuleWebhooks, ruleRoutes } from "./rules";
 import { DEFAULT_SITE_NAME, escapeHtml, resolveSiteName } from "./site";
 import type { AppEnv } from "./types";
+import { webhookRoutes } from "./webhooks";
 
 const encoder = new TextEncoder();
 
@@ -39,9 +40,11 @@ export function createApp(
   const app = new Hono<AppEnv>();
 
   // Security headers & same-origin CSRF protection for all /api/* endpoints
+  // External signed webhooks (/api/webhooks/*) are exempt from browser Origin checks.
   app.use("/api/*", async (c, next) => {
     const url = new URL(c.req.url);
     if (
+      !url.pathname.startsWith("/api/webhooks/") &&
       c.req.method !== "GET" &&
       c.req.method !== "HEAD" &&
       c.req.header("origin") !== url.origin
@@ -57,6 +60,11 @@ export function createApp(
     let response: Response;
     if (error instanceof HttpError) {
       response = c.json({ error: error.message }, error.status as 400);
+      if (error.headers) {
+        for (const [k, v] of Object.entries(error.headers)) {
+          response.headers.set(k, v);
+        }
+      }
     } else {
       console.error("LitheMail API request failed", c.req.method);
       response = c.json({ error: "The server could not complete the request." }, 500);
@@ -182,6 +190,9 @@ export function createApp(
   // Public & self-authenticated auth/passkey routes
   app.route("/api/auth", authRoutes);
   app.route("/api/auth", passkeyRoutes);
+
+  // External signed webhook receivers (Svix HMAC-SHA256 verified)
+  app.route("/api/webhooks", webhookRoutes);
 
   // JMAP discovery & protocol endpoints (RFC 8620 / RFC 8621)
   app.get("/.well-known/jmap", (c) => c.redirect("/jmap/session", 307));

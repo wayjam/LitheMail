@@ -120,6 +120,8 @@ export function createNodeApp(bus = new NodeRealtimeBus()) {
   return { app, bus };
 }
 
+export { resolveResendConfigForFrom } from "../worker/outbound.ts";
+export { signSvixPayload, verifySvixSignature } from "../worker/webhooks.ts";
 export { createApp, createFsAssets, createFsR2, createSqliteD1, runScheduledTasks };
 
 async function loadEnvFile(filePath: string): Promise<void> {
@@ -258,6 +260,11 @@ async function main() {
     ADMIN_PASSWORD_HASH: process.env.ADMIN_PASSWORD_HASH,
     SETUP_TOKEN: process.env.SETUP_TOKEN,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
+    RESEND_DOMAIN_CONFIGS: process.env.RESEND_DOMAIN_CONFIGS,
+    RESEND_WEBHOOK_SECRET: process.env.RESEND_WEBHOOK_SECRET,
+    RESEND_WEBHOOK_SECRETS: process.env.RESEND_WEBHOOK_SECRETS,
+    OUTBOUND_LIMIT_PER_MINUTE: process.env.OUTBOUND_LIMIT_PER_MINUTE,
+    OUTBOUND_LIMIT_PER_DAY: process.env.OUTBOUND_LIMIT_PER_DAY,
     OUTBOUND_PROVIDER: process.env.OUTBOUND_PROVIDER,
     NOTIFICATION_SECRET: process.env.NOTIFICATION_SECRET,
     PUBLIC_URL: process.env.PUBLIC_URL,

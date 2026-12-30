@@ -662,3 +662,326 @@ test("JMAP threading: Email/query collapseThreads, Email/get xThreadCount, and T
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("outbound: resolveResendConfigForFrom supports exact domain, wildcard, from override with replyTo, and fallback", async () => {
+  const { resolveResendConfigForFrom } = await import("../dist-server/node.mjs");
+
+  const env = {
+    RESEND_API_KEY: "re_global",
+    RESEND_DOMAIN_CONFIGS: JSON.stringify({
+      "alpha.example": "re_alpha",
+      "beta.example": { apiKey: "re_beta", from: "mailer@relay.example" },
+      "*": { apiKey: "re_wild" },
+    }),
+  };
+
+  assert.deepEqual(resolveResendConfigForFrom(env, "hi@alpha.example"), {
+    apiKey: "re_alpha",
+    from: "hi@alpha.example",
+    matchedDomain: "alpha.example",
+  });
+
+  assert.deepEqual(resolveResendConfigForFrom(env, "team@beta.example"), {
+    apiKey: "re_beta",
+    from: "mailer@relay.example",
+    replyTo: "team@beta.example",
+    matchedDomain: "beta.example",
+  });
+
+  assert.deepEqual(resolveResendConfigForFrom(env, "hello@other.example"), {
+    apiKey: "re_wild",
+    from: "hello@other.example",
+    matchedDomain: "*",
+  });
+
+  assert.deepEqual(resolveResendConfigForFrom({ RESEND_API_KEY: "re_only" }, "user@solo.example"), {
+    apiKey: "re_only",
+    from: "user@solo.example",
+    matchedDomain: undefined,
+  });
+
+  assert.equal(resolveResendConfigForFrom({}, "user@none.example"), null);
+});
+
+test("outbound: Resend webhook Svix verification, monotonic transitions, JMAP exposure, and rate limits", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const {
+    applyMigrations,
+    createFsAssets,
+    createFsR2,
+    createNodeApp,
+    createSqliteD1,
+    signSvixPayload,
+    verifySvixSignature,
+  } = await import("../dist-server/node.mjs");
+
+  const dir = await mkdtemp(join(tmpdir(), "mw-outbound-"));
+  const sqlite = createSqliteD1(join(dir, "test.sqlite"));
+  try {
+    await applyMigrations(sqlite.raw, "migrations");
+
+    const webhookSecret = `whsec_${Buffer.from("super-secret-svix-key-32-bytes!!").toString("base64")}`;
+    const env = {
+      DB: sqlite.db,
+      MAIL: createFsR2(join(dir, "r2")),
+      ASSETS: createFsAssets("dist"),
+      MAIL_DOMAIN: "example.test",
+      ADMIN_EMAIL: "admin@example.test",
+      RESEND_WEBHOOK_SECRET: webhookSecret,
+      OUTBOUND_PROVIDER: "cloudflare",
+      OUTBOUND_LIMIT_PER_MINUTE: "2",
+      OUTBOUND_LIMIT_PER_DAY: "10",
+      EMAIL: {
+        async send() {
+          return { messageId: `<cf-${Date.now()}@example.test>` };
+        },
+      },
+    };
+
+    const rawSession = "c".repeat(64);
+    const sessionHash = createHash("sha256").update(rawSession).digest("hex");
+    sqlite.raw.exec(`
+      INSERT INTO auth_account (id, email, password_hash, totp_secret, last_totp_step, disabled)
+      VALUES (1, NULL, 'hash', 'secret', 0, 0);
+      INSERT INTO auth_tokens (token_hash, kind, expires_at, account_id)
+      VALUES ('${sessionHash}', 'session', unixepoch() + 3600, 1);
+      INSERT INTO mail_addresses (address, is_default, account_id, enabled, kind)
+      VALUES ('box@example.test', 1, 1, 1, 'permanent');
+
+      INSERT INTO mail_messages (
+        id, folder, alias, sender, recipients, subject, preview, date, unread,
+        text_body, html_body, size, account_id, moved_folder, thread_id
+      ) VALUES
+        ('sent-1', 'sent', 'box@example.test', 'box@example.test', 'dest@example.org',
+         'Hello Outbound', 'Test body', '2026-12-30T10:00:00.000Z', 0, 'Test body', '', 80, 1, NULL, 'thr-sent-1');
+
+      INSERT INTO mail_submissions (
+        account_id, idempotency_key, provider_key, message_id, fingerprint, first_attempt_at, provider_id, delivery_status
+      ) VALUES
+        (1, 'idem-seed', 'prov-seed', 'sent-1', 'fp-seed', unixepoch() - 600, 're_email_123', 'sent');
+    `);
+
+    const { app } = createNodeApp();
+    const ctx = {
+      waitUntil(promise) {
+        promise.catch(() => {});
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    // 1. Stale timestamp is rejected by verifySvixSignature and HTTP endpoint
+    const staleBody = JSON.stringify({
+      type: "email.delivered",
+      data: { email_id: "re_email_123" },
+    });
+    const staleTs = String(Math.floor(Date.now() / 1000) - 600);
+    const staleSig = await signSvixPayload(webhookSecret, "msg_stale", staleTs, staleBody);
+    assert.equal(
+      await verifySvixSignature(
+        staleBody,
+        { id: "msg_stale", timestamp: staleTs, signature: staleSig },
+        [webhookSecret],
+      ),
+      false,
+    );
+
+    const staleRes = await app.fetch(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "svix-id": "msg_stale",
+          "svix-timestamp": staleTs,
+          "svix-signature": staleSig,
+        },
+        body: staleBody,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(staleRes.status, 401);
+
+    // 2. Invalid signature returns 401
+    const nowTs = String(Math.floor(Date.now() / 1000));
+    const badRes = await app.fetch(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "svix-id": "msg_bad",
+          "svix-timestamp": nowTs,
+          "svix-signature": "v1,aW52YWxpZA==",
+        },
+        body: staleBody,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(badRes.status, 401);
+
+    // 3. Valid email.delivered webhook (no Origin header) updates delivery_status
+    const deliveredSig = await signSvixPayload(webhookSecret, "msg_deliv", nowTs, staleBody);
+    const deliveredRes = await app.fetch(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "svix-id": "msg_deliv",
+          "svix-timestamp": nowTs,
+          "svix-signature": deliveredSig,
+        },
+        body: staleBody,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(deliveredRes.status, 200);
+    assert.equal((await deliveredRes.json()).status, "delivered");
+
+    // 4. Out-of-order email.sent does not downgrade delivered
+    const sentBody = JSON.stringify({ type: "email.sent", data: { email_id: "re_email_123" } });
+    const sentSig = await signSvixPayload(webhookSecret, "msg_downgrade", nowTs, sentBody);
+    const downgradeRes = await app.fetch(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "svix-id": "msg_downgrade",
+          "svix-timestamp": nowTs,
+          "svix-signature": sentSig,
+        },
+        body: sentBody,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(downgradeRes.status, 200);
+    const downgradeJson = await downgradeRes.json();
+    assert.equal(downgradeJson.updated, false);
+    assert.equal(downgradeJson.status, "delivered");
+
+    // 5. email.bounced upgrades delivered and stores bounce detail
+    const bouncedBody = JSON.stringify({
+      type: "email.bounced",
+      data: {
+        email_id: "re_email_123",
+        bounce: { type: "Permanent", message: "Mailbox does not exist" },
+      },
+    });
+    const bouncedSig = await signSvixPayload(webhookSecret, "msg_bounce", nowTs, bouncedBody);
+    const bouncedRes = await app.fetch(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "svix-id": "msg_bounce",
+          "svix-timestamp": nowTs,
+          "svix-signature": bouncedSig,
+        },
+        body: bouncedBody,
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(bouncedRes.status, 200);
+    assert.equal((await bouncedRes.json()).status, "bounced");
+
+    // 6. JMAP Email/get exposes xDeliveryStatus and xDeliveryDetail
+    const getRes = await app.fetch(
+      new Request("http://localhost/jmap/api", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "http://localhost",
+          Cookie: `lithemail_session=${rawSession}`,
+        },
+        body: JSON.stringify({
+          using: ["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+          methodCalls: [
+            [
+              "Email/get",
+              {
+                accountId: "1",
+                ids: ["sent-1"],
+                properties: ["id", "xDeliveryStatus", "xDeliveryDetail"],
+              },
+              "g1",
+            ],
+          ],
+        }),
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(getRes.status, 200);
+    const got = (await getRes.json()).methodResponses[0][1].list[0];
+    assert.equal(got.xDeliveryStatus, "bounced");
+    assert.match(got.xDeliveryDetail, /Mailbox does not exist/);
+
+    // 7. Outbound rate limit (OUTBOUND_LIMIT_PER_MINUTE=2): 3rd unique send returns 429 + Retry-After
+    const sendViaJmap = (idemKey, subject) =>
+      app.fetch(
+        new Request("http://localhost/jmap/api", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost",
+            Cookie: `lithemail_session=${rawSession}`,
+            "Idempotency-Key": idemKey,
+          },
+          body: JSON.stringify({
+            using: [
+              "urn:ietf:params:jmap:core",
+              "urn:ietf:params:jmap:mail",
+              "urn:ietf:params:jmap:submission",
+            ],
+            methodCalls: [
+              [
+                "Email/set",
+                {
+                  accountId: "1",
+                  create: {
+                    d: {
+                      from: [{ email: "box@example.test" }],
+                      to: [{ email: "dest@example.org" }],
+                      subject,
+                      textBody: [{ partId: "1", type: "text/plain" }],
+                      bodyValues: { 1: { value: "Hello" } },
+                    },
+                  },
+                },
+                "e",
+              ],
+              [
+                "EmailSubmission/set",
+                {
+                  accountId: "1",
+                  create: { s: { identityId: "box@example.test", emailId: "#d" } },
+                },
+                "s",
+              ],
+            ],
+          }),
+        }),
+        env,
+        ctx,
+      );
+
+    assert.equal((await sendViaJmap("rate-key-1", "Send 1")).status, 200);
+    assert.equal((await sendViaJmap("rate-key-2", "Send 2")).status, 200);
+    // Replaying an already-completed idempotency key still succeeds (not blocked by rate limit)
+    assert.equal((await sendViaJmap("rate-key-2", "Send 2")).status, 200);
+    // 3rd unique send within the minute hits 429 with Retry-After
+    const limitedRes = await sendViaJmap("rate-key-3", "Send 3");
+    assert.equal(limitedRes.status, 429);
+    const retryAfter = Number(limitedRes.headers.get("Retry-After"));
+    assert.ok(Number.isFinite(retryAfter) && retryAfter >= 1 && retryAfter <= 60);
+  } finally {
+    sqlite.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
