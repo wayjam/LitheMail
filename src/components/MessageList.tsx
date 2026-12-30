@@ -3,6 +3,7 @@ import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox";
 import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input";
 import { For, Show, createEffect, createMemo, createSignal, onSettled } from "solid-js";
 import { displayCorrespondent, extractEmailAddress, formatListDate } from "../format";
+import { folderLabel, t } from "../i18n";
 import type { AddressItem, Folder, MailMove, MailSummary } from "../types";
 import {
   IconArchive,
@@ -67,27 +68,12 @@ export interface MessageListProps {
   onNotify?: (message: string, kind?: "success" | "error") => void;
 }
 
-const FOLDER_META: Record<Folder, { label: string; emptyCopy: string }> = {
-  inbox: {
-    label: "Inbox",
-    emptyCopy: "New inbound mail will appear here automatically.",
-  },
-  drafts: {
-    label: "Drafts",
-    emptyCopy: "Saved drafts waiting to be sent will appear here.",
-  },
-  sent: {
-    label: "Sent",
-    emptyCopy: "Messages you send from this mailbox will appear here.",
-  },
-  archive: {
-    label: "Archive",
-    emptyCopy: "Archived messages move here and keep their original folder.",
-  },
-  trash: {
-    label: "Trash",
-    emptyCopy: "Messages in Trash can be restored or permanently deleted.",
-  },
+const FOLDER_EMPTY: Record<Folder, string> = {
+  inbox: "New inbound mail will appear here automatically.",
+  drafts: "Saved drafts waiting to be sent will appear here.",
+  sent: "Messages you send from this mailbox will appear here.",
+  archive: "Archived messages move here and keep their original folder.",
+  trash: "Messages in Trash can be restored or permanently deleted.",
 };
 
 export function MessageList(props: MessageListProps) {
@@ -315,7 +301,7 @@ export function MessageList(props: MessageListProps) {
     };
   });
 
-  const heading = () => FOLDER_META[props.folder].label;
+  const heading = () => folderLabel(props.folder);
   const correspondent = (item: MailSummary) =>
     item.originalFolder === "sent" || item.originalFolder === "drafts"
       ? displayCorrespondent(item.to || "(No recipient)")
@@ -457,7 +443,7 @@ export function MessageList(props: MessageListProps) {
             aria-pressed={props.unreadOnly ? "true" : "false"}
             onClick={props.onToggleUnread}
           >
-            <span>Unread</span>
+            <span>{t("list.unread")}</span>
             <span class="unread-switch-track" aria-hidden="true">
               <span class="unread-switch-thumb" />
             </span>
@@ -465,7 +451,7 @@ export function MessageList(props: MessageListProps) {
           <button
             type="button"
             class="ghost-icon-btn"
-            aria-label="Refresh messages"
+            aria-label={t("list.refresh")}
             disabled={props.refreshing}
             onClick={() => props.onRefresh()}
           >
@@ -499,7 +485,7 @@ export function MessageList(props: MessageListProps) {
             aria-pressed={props.unreadOnly ? "true" : "false"}
             onClick={props.onToggleUnread}
           >
-            <span>Unread</span>
+            <span>{t("list.unread")}</span>
             <span class="unread-switch-track" aria-hidden="true">
               <span class="unread-switch-thumb" />
             </span>
@@ -507,8 +493,8 @@ export function MessageList(props: MessageListProps) {
           <button
             type="button"
             class="ghost-icon-btn"
-            aria-label="Refresh messages"
-            title="Refresh"
+            aria-label={t("list.refresh")}
+            title={t("list.refresh")}
             disabled={props.refreshing}
             onClick={() => props.onRefresh()}
           >
@@ -523,7 +509,9 @@ export function MessageList(props: MessageListProps) {
             <button type="button" class="batch-pill-btn" onClick={() => props.onToggleSelectAll()}>
               {props.checkedIds.size === props.messages.length ? "None" : "All"}
             </button>
-            <span class="batch-action-count">{props.checkedIds.size} selected</span>
+            <span class="batch-action-count">
+              {t("list.selectedCount", { count: props.checkedIds.size })}
+            </span>
           </div>
           <div class="batch-action-group">
             <Show when={props.folder === "inbox"}>
@@ -532,14 +520,14 @@ export function MessageList(props: MessageListProps) {
                 class="batch-pill-btn"
                 onClick={() => void props.onBatchMarkRead(true)}
               >
-                Read
+                {t("list.markRead")}
               </button>
               <button
                 type="button"
                 class="batch-pill-btn"
                 onClick={() => void props.onBatchMarkRead(false)}
               >
-                Unread
+                {t("list.markUnread")}
               </button>
             </Show>
             <Show when={props.folder !== "archive" && props.folder !== "drafts"}>
@@ -548,7 +536,7 @@ export function MessageList(props: MessageListProps) {
                 class="batch-pill-btn"
                 onClick={() => void props.onBatchMove("archive")}
               >
-                Archive
+                {t("list.archive")}
               </button>
             </Show>
             <Show
@@ -559,7 +547,7 @@ export function MessageList(props: MessageListProps) {
                   class="batch-pill-btn batch-pill-danger"
                   onClick={() => void props.onBatchDestroy()}
                 >
-                  Delete
+                  {t("list.delete")}
                 </button>
               }
             >
@@ -568,7 +556,7 @@ export function MessageList(props: MessageListProps) {
                 class="batch-pill-btn"
                 onClick={() => void props.onBatchMove("trash")}
               >
-                Trash
+                {t("list.trash")}
               </button>
             </Show>
             <button type="button" class="batch-pill-btn" onClick={() => props.onClearChecked()}>
@@ -599,7 +587,7 @@ export function MessageList(props: MessageListProps) {
             class="search-input"
             type="text"
             enterkeyhint="search"
-            placeholder="Search subject, sender, or body…"
+            placeholder={t("list.searchPlaceholder")}
             aria-label="Search messages by subject, sender, or body"
             value={props.searchQuery}
             onValueChange={(next, details) => {
@@ -726,7 +714,7 @@ export function MessageList(props: MessageListProps) {
                               <p class="pane-empty-copy">
                                 {props.selectedAddress
                                   ? `No ${heading().toLowerCase()} messages match ${props.selectedAddress}.`
-                                  : FOLDER_META[props.folder].emptyCopy}
+                                  : FOLDER_EMPTY[props.folder]}
                               </p>
                               <Show when={props.selectedAddress}>
                                 <div class="pane-empty-actions">
@@ -862,7 +850,9 @@ export function MessageList(props: MessageListProps) {
                                   {formatListDate(item.date)}
                                 </time>
                               </span>
-                              <span class="message-subject">{item.subject || "(No subject)"}</span>
+                              <span class="message-subject">
+                                {item.subject || t("list.noSubject")}
+                              </span>
                               <span class="message-row-bottom">
                                 <span class="message-preview">
                                   {item.preview || "No preview available."}
@@ -953,7 +943,7 @@ export function MessageList(props: MessageListProps) {
                         </ul>
                         <div class="load-more-status">
                           <span class="load-more-spinner" aria-hidden="true" />
-                          <span>Loading earlier emails…</span>
+                          <span>{t("list.loadingMore")}</span>
                         </div>
                       </div>
                     </Show>
@@ -1016,7 +1006,7 @@ export function MessageList(props: MessageListProps) {
                   class="alias-context-header"
                   title={target().subject || correspondent(target())}
                 >
-                  {target().subject || "(No subject)"}
+                  {target().subject || t("list.noSubject")}
                 </div>
                 <Show when={props.folder === "inbox" && props.onQuickMarkRead}>
                   <button

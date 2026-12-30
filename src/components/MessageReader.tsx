@@ -14,6 +14,7 @@ import {
   formatFullDate,
   formatListDate,
 } from "../format";
+import { folderLabel, t } from "../i18n";
 import { bodyFormatPreference } from "../preferences";
 import { buildRouteUrl, parseCurrentRoute } from "../router";
 import { buildSandboxedHtmlDocument } from "../sandbox";
@@ -56,14 +57,6 @@ export interface MessageReaderProps {
   onRetry: () => void;
   onNotify: (text: string, kind?: "success" | "error") => void;
 }
-
-const FOLDER_LABELS: Record<Folder, string> = {
-  inbox: "Inbox",
-  drafts: "Drafts",
-  sent: "Sent",
-  archive: "Archive",
-  trash: "Trash",
-};
 
 type BodyMode = "plain" | "html";
 
@@ -177,11 +170,11 @@ export function MessageReader(props: MessageReaderProps) {
               <button
                 type="button"
                 class="mobile-back-btn"
-                aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
+                aria-label={`${t("reader.back")} ${folderLabel(props.folder)}`}
                 onClick={() => props.onBack()}
               >
                 <IconBack />
-                <span>{FOLDER_LABELS[props.folder]}</span>
+                <span>{folderLabel(props.folder)}</span>
               </button>
             </div>
             <Show
@@ -260,8 +253,10 @@ export function MessageReader(props: MessageReaderProps) {
                               </div>
                               <div class="reader-meta-secondary">
                                 <div class="reader-to-group">
-                                  <span class="reader-to">To: {summary().to || "—"}</span>
-                                  <span class="reader-chip">{FOLDER_LABELS[summary().folder]}</span>
+                                  <span class="reader-to">
+                                    {t("reader.to")}: {summary().to || "—"}
+                                  </span>
+                                  <span class="reader-chip">{folderLabel(summary().folder)}</span>
                                 </div>
                               </div>
                             </div>
@@ -291,17 +286,17 @@ export function MessageReader(props: MessageReaderProps) {
                 <button
                   type="button"
                   class="mobile-back-btn"
-                  aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
+                  aria-label={`${t("reader.back")} ${folderLabel(props.folder)}`}
                   onClick={() => props.onBack()}
                 >
                   <IconBack />
-                  <span>{FOLDER_LABELS[props.folder]}</span>
+                  <span>{folderLabel(props.folder)}</span>
                 </button>
               </div>
               <div class="pane-error" role="alert">
                 <span>{props.error}</span>
                 <Button type="button" onClick={() => props.onRetry()}>
-                  Retry
+                  {t("reader.retry")}
                 </Button>
               </div>
             </div>
@@ -314,11 +309,8 @@ export function MessageReader(props: MessageReaderProps) {
                 <span class="reader-empty-icon" aria-hidden="true">
                   <IconMail />
                 </span>
-                <p class="pane-empty-title">Select a message</p>
-                <p class="pane-empty-copy">
-                  Choose a message from the list to read its headers, plain text, sandboxed HTML, or
-                  attachments.
-                </p>
+                <p class="pane-empty-title">{t("reader.emptyTitle")}</p>
+                <p class="pane-empty-copy">{t("reader.emptyDesc")}</p>
                 <div class="reader-empty-hints desktop-only" aria-hidden="true">
                   <span class="reader-empty-hint">
                     <kbd class="kbd-hint">j</kbd>
@@ -349,11 +341,11 @@ export function MessageReader(props: MessageReaderProps) {
                       <button
                         type="button"
                         class="mobile-back-btn mobile-only"
-                        aria-label={`Back to ${FOLDER_LABELS[props.folder]}`}
+                        aria-label={`${t("reader.back")} ${folderLabel(props.folder)}`}
                         onClick={() => props.onBack()}
                       >
                         <IconBack />
-                        <span>{FOLDER_LABELS[props.folder]}</span>
+                        <span>{folderLabel(props.folder)}</span>
                       </button>
                       <Show
                         when={msg().folder === "drafts" && props.onEditDraft}
@@ -362,22 +354,22 @@ export function MessageReader(props: MessageReaderProps) {
                             <button
                               type="button"
                               class="reader-reply-btn desktop-only"
-                              title="Reply (r)"
+                              title={`${t("reader.reply")} (r)`}
                               disabled={props.loading}
                               onClick={() => props.onReply(msg())}
                             >
                               <IconReply />
-                              <span>Reply</span>
+                              <span>{t("reader.reply")}</span>
                             </button>
                             <button
                               type="button"
                               class="reader-reply-btn desktop-only"
-                              title="Forward"
+                              title={t("reader.forward")}
                               disabled={props.loading}
                               onClick={() => props.onForward(msg())}
                             >
                               <IconSent />
-                              <span>Forward</span>
+                              <span>{t("reader.forward")}</span>
                             </button>
                           </div>
                         }
@@ -389,7 +381,7 @@ export function MessageReader(props: MessageReaderProps) {
                           onClick={() => props.onEditDraft?.(msg())}
                         >
                           <IconCompose />
-                          <span>Edit draft</span>
+                          <span>{t("reader.editDraft")}</span>
                         </button>
                       </Show>
                     </div>
@@ -399,8 +391,8 @@ export function MessageReader(props: MessageReaderProps) {
                           type="button"
                           class="ghost-icon-btn"
                           disabled={props.moving}
-                          aria-label="Mark as unread"
-                          title="Mark as unread (u)"
+                          aria-label={t("reader.markUnread")}
+                          title={`${t("reader.markUnread")} (u)`}
                           onClick={() => props.onMarkUnread(msg())}
                         >
                           <IconMail />
@@ -411,8 +403,8 @@ export function MessageReader(props: MessageReaderProps) {
                           type="button"
                           class="ghost-icon-btn"
                           disabled={props.moving}
-                          aria-label={`Restore to ${FOLDER_LABELS[msg().originalFolder]}`}
-                          title={`Restore to ${FOLDER_LABELS[msg().originalFolder]}`}
+                          aria-label={`${t("reader.restore")} (${folderLabel(msg().originalFolder)})`}
+                          title={`${t("reader.restore")} (${folderLabel(msg().originalFolder)})`}
                           onClick={() => props.onMove(msg(), "restore")}
                         >
                           <IconRestore />
@@ -423,8 +415,8 @@ export function MessageReader(props: MessageReaderProps) {
                           type="button"
                           class="ghost-icon-btn"
                           disabled={props.moving}
-                          aria-label="Archive message"
-                          title="Archive (e)"
+                          aria-label={t("reader.archive")}
+                          title={`${t("reader.archive")} (e)`}
                           onClick={() => props.onMove(msg(), "archive")}
                         >
                           <IconArchive />
@@ -437,8 +429,8 @@ export function MessageReader(props: MessageReaderProps) {
                             type="button"
                             class="ghost-icon-btn"
                             disabled={props.moving}
-                            aria-label="Delete permanently"
-                            title="Delete permanently"
+                            aria-label={t("reader.deleteForever")}
+                            title={t("reader.deleteForever")}
                             onClick={() => void props.onDestroy(msg())}
                           >
                             <IconTrash />
@@ -449,8 +441,8 @@ export function MessageReader(props: MessageReaderProps) {
                           type="button"
                           class="ghost-icon-btn"
                           disabled={props.moving}
-                          aria-label="Move message to trash"
-                          title="Move to trash"
+                          aria-label={t("reader.trash")}
+                          title={t("reader.trash")}
                           onClick={() => props.onMove(msg(), "trash")}
                         >
                           <IconTrash />
@@ -576,11 +568,15 @@ export function MessageReader(props: MessageReaderProps) {
 
                               <div class="reader-meta-secondary">
                                 <div class="reader-to-group">
-                                  <span class="reader-to">To: {msg().to || "—"}</span>
+                                  <span class="reader-to">
+                                    {t("reader.to")}: {msg().to || "—"}
+                                  </span>
                                   <Show when={msg().cc}>
-                                    <span class="reader-to">Cc: {msg().cc}</span>
+                                    <span class="reader-to">
+                                      {t("reader.cc")}: {msg().cc}
+                                    </span>
                                   </Show>
-                                  <span class="reader-chip">{FOLDER_LABELS[msg().folder]}</span>
+                                  <span class="reader-chip">{folderLabel(msg().folder)}</span>
                                   <Show
                                     when={msg().originalFolder === "sent" && msg().deliveryStatus}
                                   >
@@ -613,7 +609,7 @@ export function MessageReader(props: MessageReaderProps) {
                                         target="_blank"
                                         rel="noopener noreferrer"
                                       >
-                                        Unsubscribe
+                                        {t("reader.unsubscribe")}
                                       </a>
                                     )}
                                   </Show>
@@ -631,9 +627,11 @@ export function MessageReader(props: MessageReaderProps) {
                                     >
                                       <SegmentedControlIndicator />
                                       <SegmentedControlItem value="plain">
-                                        Plain
+                                        {t("reader.viewPlain")}
                                       </SegmentedControlItem>
-                                      <SegmentedControlItem value="html">HTML</SegmentedControlItem>
+                                      <SegmentedControlItem value="html">
+                                        {t("reader.viewHtml")}
+                                      </SegmentedControlItem>
                                     </SegmentedControl>
                                   </div>
                                 </Show>
@@ -771,7 +769,9 @@ export function MessageReader(props: MessageReaderProps) {
                       }
                     >
                       <IconReply />
-                      <span>{msg().folder === "drafts" ? "Edit draft" : "Reply"}</span>
+                      <span>
+                        {msg().folder === "drafts" ? t("reader.editDraft") : t("reader.reply")}
+                      </span>
                     </Button>
                   </footer>
                 </article>

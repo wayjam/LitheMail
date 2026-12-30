@@ -28,6 +28,7 @@ import {
 import { Textarea } from "@ui-sdk/solid/textarea";
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { ApiError, attachmentUrl, saveDraft, sendMail } from "../api";
+import { t } from "../i18n";
 import type { AddressItem, ComposeDraft, MailAttachment } from "../types";
 import { IconCheck, IconChevronDown, IconClose, IconPaperclip, IconSent } from "./Icons";
 
@@ -235,14 +236,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
         setFiles((current) => current.filter((f) => !pendingFiles.includes(f)));
       }
       lastSavedSignature = draftSignature();
-      setLastSavedLabel(`Saved ${formatSavedTime(new Date())}`);
+      setLastSavedLabel(t("compose.savedAt", { time: formatSavedTime(new Date()) }));
       props.onDraftSaved?.({ silent: options.silent });
       return true;
     } catch (err) {
       if (!options.silent) {
         setError(err instanceof ApiError ? err.message : "Could not save draft.");
       } else {
-        setLastSavedLabel("Auto-save failed");
+        setLastSavedLabel(t("compose.autoSaveFailed"));
       }
       return false;
     } finally {
@@ -356,14 +357,18 @@ export function ComposeDialog(props: ComposeDialogProps) {
         >
           <header class="compose-header">
             <DialogTitle>
-              {draftId() ? "Edit draft" : replyToId() ? "Reply" : "New message"}
+              {draftId()
+                ? t("compose.editDraftTitle")
+                : replyToId()
+                  ? t("compose.replyTitle")
+                  : t("compose.newTitle")}
             </DialogTitle>
             <DialogClose class="ghost-icon-btn" aria-label="Close compose dialog" disabled={busy()}>
               <IconClose />
             </DialogClose>
           </header>
           <DialogDescription class="compose-description">
-            Sent via your configured outbound provider from a verified mailbox alias.
+            {t("compose.description")}
           </DialogDescription>
 
           <Show when={error()}>
@@ -378,14 +383,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
           <div class="compose-fields">
             <div class="compose-row">
-              <span class="compose-label">From</span>
+              <span class="compose-label">{t("compose.from")}</span>
               <Select
                 items={addressItems()}
                 value={from() || null}
                 onValueChange={(next) => {
                   if (next) setFrom(next);
                 }}
-                placeholder="Select an alias"
+                placeholder={t("compose.selectAlias")}
                 disabled={busy() || addressItems().length === 0}
               >
                 <SelectTrigger class="compose-select-trigger">
@@ -408,7 +413,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             </div>
 
             <div class="compose-row">
-              <span class="compose-label">To</span>
+              <span class="compose-label">{t("compose.to")}</span>
               <div class="compose-to-wrap">
                 <div class="recipient-box">
                   <For each={recipients()}>
@@ -450,7 +455,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                     class="compose-cc-toggle"
                     onClick={() => setShowCcBcc(true)}
                   >
-                    Cc/Bcc
+                    {t("compose.ccBcc")}
                   </button>
                 </Show>
               </div>
@@ -458,7 +463,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
 
             <Show when={showCcBcc()}>
               <label class="compose-row">
-                <span class="compose-label">Cc</span>
+                <span class="compose-label">{t("compose.cc")}</span>
                 <Input
                   class="compose-subject"
                   type="text"
@@ -469,7 +474,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                 />
               </label>
               <label class="compose-row">
-                <span class="compose-label">Bcc</span>
+                <span class="compose-label">{t("compose.bcc")}</span>
                 <Input
                   class="compose-subject"
                   type="text"
@@ -482,11 +487,11 @@ export function ComposeDialog(props: ComposeDialogProps) {
             </Show>
 
             <label class="compose-row">
-              <span class="compose-label">Subject</span>
+              <span class="compose-label">{t("compose.subject")}</span>
               <Input
                 class="compose-subject"
                 type="text"
-                placeholder="Subject line"
+                placeholder={t("compose.subjectPlaceholder")}
                 disabled={busy()}
                 value={subject()}
                 onValueChange={(next) => setSubject(next)}
@@ -500,7 +505,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             }}
             class="compose-body"
             aria-label="Message"
-            placeholder="Write your message…"
+            placeholder={t("compose.bodyPlaceholder")}
             rows={9}
             disabled={busy()}
             value={text()}
@@ -607,14 +612,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
                 <FileInputDropzone class="compose-attach-row" pasteTarget={() => bodyRef}>
                   <FileInputTrigger class="attach-btn">
                     <IconPaperclip />
-                    <span>Attach</span>
+                    <span>{t("compose.attach")}</span>
                   </FileInputTrigger>
                   <span class="compose-attach-hint">
                     {autoSaving()
-                      ? "Saving draft…"
+                      ? t("compose.savingDraft")
                       : lastSavedLabel()
                         ? lastSavedLabel()
-                        : `Max ${MAX_ATTACHMENTS} files · 10 MB each`}
+                        : t("compose.attachHint", { max: MAX_ATTACHMENTS })}
                   </span>
                 </FileInputDropzone>
 
@@ -624,7 +629,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                     disabled={busy() || autoSaving() || addressItems().length === 0}
                     onClick={() => void handleSaveDraft()}
                   >
-                    {savingDraft() ? "Saving…" : "Save draft"}
+                    {savingDraft() ? t("compose.saving") : t("compose.saveDraft")}
                   </Button>
                   <Button
                     type="submit"
@@ -633,7 +638,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                     disabled={busy() || autoSaving() || addressItems().length === 0}
                   >
                     <IconSent />
-                    <span>{sending() ? "Sending…" : "Send"}</span>
+                    <span>{sending() ? t("compose.sending") : t("compose.send")}</span>
                   </Button>
                 </div>
               </div>

@@ -23,6 +23,7 @@ import {
   testNotificationChannel,
   updateAddressMeta,
 } from "../api";
+import { t } from "../i18n";
 import { siteName } from "../site";
 import type {
   AddressItem,
@@ -424,39 +425,39 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const pageHeading = createMemo(() => {
     switch (activeTab()) {
       case "general":
-        return { title: "General", subtitle: "Your account and mailbox details." };
+        return { title: t("settings.tab.general"), subtitle: "Your account and mailbox details." };
       case "aliases":
         return {
-          title: "Aliases",
+          title: t("settings.tab.aliases"),
           subtitle: "Create and manage mailbox aliases across your domains.",
         };
       case "rules":
         return {
-          title: "Rules",
+          title: t("settings.tab.rules"),
           subtitle: "Automatically filter, archive, mute, or reject incoming mail.",
         };
       case "deliveries":
         return {
-          title: "Deliveries",
+          title: t("settings.tab.deliveries"),
           subtitle: "Inspect notification delivery results and retry status.",
         };
       case "mcp":
         return {
-          title: "MCP",
+          title: t("settings.tab.mcp"),
           subtitle: `Connect AI assistants to ${siteName()} via Model Context Protocol.`,
         };
       case "channels":
         return {
-          title: "Notification Channels",
+          title: t("settings.tab.channels"),
           subtitle: "Configure account defaults or per-alias delivery channels.",
         };
       case "security":
         return {
-          title: "Security",
+          title: t("settings.tab.security"),
           subtitle: "Two-factor protection, recovery codes, and account access.",
         };
       case "about":
-        return { title: `About ${siteName()}`, subtitle: "Self-hosted email and notifications." };
+        return { title: t("settings.tab.about"), subtitle: "Self-hosted email and notifications." };
     }
   });
 
@@ -788,7 +789,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <nav class="settings-sidebar-nav">
               <button type="button" class="sp-nav-item" onClick={() => props.onOpenChange(false)}>
                 <IconInbox />
-                <span>Inbox</span>
+                <span>{t("folder.inbox")}</span>
               </button>
               <button
                 type="button"
@@ -797,7 +798,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onClick={() => selectTab("aliases")}
               >
                 <IconMail />
-                <span>Aliases</span>
+                <span>{t("settings.tab.aliases")}</span>
               </button>
               <button
                 type="button"
@@ -806,7 +807,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onClick={() => selectTab("rules")}
               >
                 <IconChannels />
-                <span>Rules</span>
+                <span>{t("settings.tab.rules")}</span>
               </button>
               <button
                 type="button"
@@ -815,7 +816,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onClick={() => selectTab("deliveries")}
               >
                 <IconSent />
-                <span>Deliveries</span>
+                <span>{t("settings.tab.deliveries")}</span>
               </button>
               <button
                 type="button"
@@ -824,7 +825,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 onClick={() => selectTab("mcp")}
               >
                 <IconTerminal />
-                <span>MCP</span>
+                <span>{t("settings.tab.mcp")}</span>
               </button>
 
               <div class="sp-nav-group">
@@ -844,7 +845,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   onClick={() => setSettingsGroupOpen((open) => !open)}
                 >
                   <IconSettings />
-                  <span>Settings</span>
+                  <span>{t("settings.title")}</span>
                   <span class="sp-nav-chevron" aria-hidden="true">
                     {settingsGroupOpen() ? <IconChevronUp /> : <IconChevronDown />}
                   </span>
@@ -859,7 +860,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       onClick={() => selectTab("general")}
                     >
                       <IconSettings />
-                      <span>General</span>
+                      <span>{t("settings.tab.general")}</span>
                     </button>
                     <button
                       type="button"
@@ -868,7 +869,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       onClick={() => selectTab("channels")}
                     >
                       <IconChannels />
-                      <span>Channels</span>
+                      <span>{t("settings.tab.channels")}</span>
                     </button>
                     <button
                       type="button"
@@ -877,7 +878,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       onClick={() => selectTab("security")}
                     >
                       <IconShield />
-                      <span>Security</span>
+                      <span>{t("settings.tab.security")}</span>
                     </button>
                     <button
                       type="button"
@@ -886,7 +887,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       onClick={() => selectTab("about")}
                     >
                       <IconInfo />
-                      <span>About</span>
+                      <span>{t("settings.tab.about")}</span>
                     </button>
                   </div>
                 </Show>
@@ -924,18 +925,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
             <div class="settings-mobile-tabs" role="tablist" aria-label="Settings sections">
               <For
-                each={
-                  [
-                    { id: "general", label: "General" },
-                    { id: "aliases", label: "Aliases" },
-                    { id: "rules", label: "Rules" },
-                    { id: "channels", label: "Channels" },
-                    { id: "deliveries", label: "Deliveries" },
-                    { id: "mcp", label: "MCP" },
-                    { id: "security", label: "Security" },
-                    { id: "about", label: "About" },
-                  ] as const
-                }
+                each={[
+                  { id: "general" as const, key: "settings.tab.general" as const },
+                  { id: "aliases" as const, key: "settings.tab.aliases" as const },
+                  { id: "rules" as const, key: "settings.tab.rules" as const },
+                  { id: "channels" as const, key: "settings.tab.channels" as const },
+                  { id: "deliveries" as const, key: "settings.tab.deliveries" as const },
+                  { id: "mcp" as const, key: "settings.tab.mcp" as const },
+                  { id: "security" as const, key: "settings.tab.security" as const },
+                  { id: "about" as const, key: "settings.tab.about" as const },
+                ]}
               >
                 {(tab) => (
                   <button
@@ -952,7 +951,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       });
                     }}
                   >
-                    {tab.label}
+                    {t(tab.key)}
                   </button>
                 )}
               </For>
@@ -1466,7 +1465,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           }}
                         >
                           <IconLogout />
-                          Sign out of this browser
+                          {t("nav.signOut")}
                         </Button>
                       </div>
                     </div>

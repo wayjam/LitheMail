@@ -47,6 +47,7 @@ const SettingsDialog = lazy(() =>
   import("./components/SettingsDialog").then((m) => ({ default: m.SettingsDialog })),
 );
 import { buildReplyQuote, buildReplySubject, extractEmailAddress, withBasePath } from "./format";
+import { folderLabel, t } from "./i18n";
 import {
   browserNotifications,
   supportsBrowserNotifications,
@@ -77,14 +78,6 @@ import type {
   SettingsTab,
 } from "./types";
 import { isSplitDesktop, transitionMailClose, transitionMailOpen } from "./view-transition";
-
-const FOLDER_TITLES: Record<Folder, string> = {
-  inbox: "Inbox",
-  drafts: "Drafts",
-  sent: "Sent",
-  archive: "Archive",
-  trash: "Trash",
-};
 
 const SEARCH_DEBOUNCE_MS = 250;
 const BACKGROUND_REFRESH_MS = 30_000;
@@ -852,9 +845,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
       const notice =
         target === "archive"
-          ? "Moved to Archive"
+          ? t("toast.movedArchive")
           : target === "trash"
-            ? "Moved to Trash"
+            ? t("toast.movedTrash")
             : `Restored to ${destination === "sent" ? "Sent" : "Inbox"}`;
       props.onNotify(notice, "success");
     } catch (error) {
@@ -880,7 +873,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       if (selectedId() === message.id) {
         closeMessage();
       }
-      props.onNotify("Marked as unread", "success");
+      props.onNotify(t("toast.markedUnread"), "success");
       refreshAfterMailChange();
     } catch (error) {
       if (disposed) return;
@@ -971,7 +964,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       if (disposed) return;
       setMessages((existing) => existing.filter((item) => item.id !== message.id));
       if (selectedId() === message.id) closeMessage();
-      props.onNotify("Deleted permanently", "success");
+      props.onNotify(t("toast.deleted"), "success");
       refreshAfterMailChange();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) return;
@@ -1008,7 +1001,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         existing.map((m) => (ids.includes(m.id) ? { ...m, unread: !read } : m)),
       );
       setCheckedIds(new Set<string>());
-      props.onNotify(read ? "Marked as read" : "Marked as unread", "success");
+      props.onNotify(read ? t("toast.markedRead") : t("toast.markedUnread"), "success");
       refreshAfterMailChange();
     } catch (error) {
       props.onNotify(error instanceof ApiError ? error.message : "Batch update failed.", "error");
@@ -1023,7 +1016,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       setMessages((existing) => existing.filter((m) => !ids.includes(m.id)));
       if (selectedId() && ids.includes(selectedId()!)) closeMessage();
       setCheckedIds(new Set<string>());
-      props.onNotify(target === "archive" ? "Archived selected" : "Moved to Trash", "success");
+      props.onNotify(
+        target === "archive" ? t("toast.movedArchive") : t("toast.movedTrash"),
+        "success",
+      );
       refreshAfterMailChange();
     } catch (error) {
       props.onNotify(error instanceof ApiError ? error.message : "Batch move failed.", "error");
@@ -1038,7 +1034,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       setMessages((existing) => existing.filter((m) => !ids.includes(m.id)));
       if (selectedId() && ids.includes(selectedId()!)) closeMessage();
       setCheckedIds(new Set<string>());
-      props.onNotify("Deleted permanently", "success");
+      props.onNotify(t("toast.deleted"), "success");
       refreshAfterMailChange();
     } catch (error) {
       props.onNotify(error instanceof ApiError ? error.message : "Batch delete failed.", "error");
@@ -1061,7 +1057,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       if (!read && selectedId() === item.id) {
         closeMessage();
       }
-      props.onNotify(read ? "Marked as read" : "Marked as unread", "success");
+      props.onNotify(read ? t("toast.markedRead") : t("toast.markedUnread"), "success");
       refreshAfterMailChange();
     } catch (error) {
       if (disposed) return;
@@ -1094,9 +1090,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       refreshAfterMailChange();
       const notice =
         target === "archive"
-          ? "Moved to Archive"
+          ? t("toast.movedArchive")
           : target === "trash"
-            ? "Moved to Trash"
+            ? t("toast.movedTrash")
             : `Restored to ${destination === "sent" ? "Sent" : "Inbox"}`;
       props.onNotify(notice, "success");
     } catch (error) {
@@ -1115,7 +1111,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       if (disposed) return;
       setMessages((existing) => existing.filter((m) => m.id !== item.id));
       if (selectedId() === item.id) closeMessage({ animate: false });
-      props.onNotify("Deleted permanently", "success");
+      props.onNotify(t("toast.deleted"), "success");
       refreshAfterMailChange();
     } catch (error) {
       if (disposed) return;
@@ -1222,14 +1218,14 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       const prefix = showUnread && unread > 0 ? `(${unread}) ` : "";
       let baseTitle: string;
       if (open) {
-        baseTitle = `${prefix}Settings · ${brand}`;
+        baseTitle = `${prefix}${t("settings.title")} · ${brand}`;
       } else if (id && subject !== null) {
-        baseTitle = `${prefix}${subject || "(No subject)"} · ${brand}`;
+        baseTitle = `${prefix}${subject || t("list.noSubject")} · ${brand}`;
       } else {
-        const folderLabel = FOLDER_TITLES[currentFolder];
+        const label = folderLabel(currentFolder);
         baseTitle = query
-          ? `${prefix}“${query}” · ${folderLabel} · ${brand}`
-          : `${prefix}${folderLabel} · ${brand}`;
+          ? `${prefix}“${query}” · ${label} · ${brand}`
+          : `${prefix}${label} · ${brand}`;
       }
 
       if (!flashing) {
@@ -1597,8 +1593,8 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
         <DrawerContent class="mobile-nav-drawer">
           <div class="drawer-header">
             <div>
-              <DrawerTitle>Mailbox</DrawerTitle>
-              <DrawerDescription>Folders, aliases, and settings.</DrawerDescription>
+              <DrawerTitle>{t("nav.drawerTitle")}</DrawerTitle>
+              <DrawerDescription>{t("nav.drawerDesc")}</DrawerDescription>
             </div>
             <DrawerClose class="icon-btn" aria-label="Close navigation drawer">
               <IconClose />
@@ -1632,14 +1628,14 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
           addresses={enabledAddresses()}
           onOpenChange={(next) => setComposeOpen(next)}
           onSent={() => {
-            props.onNotify("Message sent", "success");
+            props.onNotify(t("toast.messageSent"), "success");
             tabSync?.broadcastMailChanged();
             if (folder() === "sent" || folder() === "drafts") {
               void refreshMessages({ silent: true });
             }
           }}
           onDraftSaved={(opts) => {
-            if (!opts?.silent) props.onNotify("Draft saved", "success");
+            if (!opts?.silent) props.onNotify(t("toast.draftSaved"), "success");
             tabSync?.broadcastMailChanged();
             if (folder() === "drafts") void refreshMessages({ silent: true });
           }}
@@ -1760,7 +1756,7 @@ export function App() {
         fallback={
           <main class="auth-shell">
             <div class="boot-status" role="status" aria-live="polite">
-              Checking session…
+              {t("auth.checkingSession")}
             </div>
           </main>
         }

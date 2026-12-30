@@ -7,6 +7,7 @@ import {
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch";
 import { For, Show, createEffect, createSignal } from "solid-js";
 import { ApiError, getAdminStatus, getCfStatus, importEmlFiles, syncCfDomain } from "../../api";
+import { type Locale, locale, setLocale, t } from "../../i18n";
 import {
   type BodyFormatPreference,
   bodyFormatPreference,
@@ -72,9 +73,9 @@ export function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"]
       <div class="sp-card-header sp-card-header-between">
         <div class="sp-card-head-text">
           <h2 id="import-eml-heading" class="sp-card-title">
-            Import .eml Messages
+            {t("settings.import.title")}
           </h2>
-          <p class="sp-card-subtitle">Upload up to 20 standard .eml files into your mailbox.</p>
+          <p class="sp-card-subtitle">{t("settings.import.subtitle")}</p>
         </div>
         <SegmentedControl<"inbox" | "archive">
           value={folder()}
@@ -85,8 +86,8 @@ export function ImportEmlCard(props: { onNotify: SettingsDialogProps["onNotify"]
           }}
         >
           <SegmentedControlIndicator />
-          <SegmentedControlItem value="inbox">Inbox</SegmentedControlItem>
-          <SegmentedControlItem value="archive">Archive</SegmentedControlItem>
+          <SegmentedControlItem value="inbox">{t("folder.inbox")}</SegmentedControlItem>
+          <SegmentedControlItem value="archive">{t("folder.archive")}</SegmentedControlItem>
         </SegmentedControl>
       </div>
       <input
@@ -282,11 +283,9 @@ export function SystemReadinessCard(props: {
       <div class="sp-card-header sp-card-header-between">
         <div class="sp-card-head-text">
           <h2 id="system-readiness-heading" class="sp-card-title">
-            System Readiness
+            {t("settings.readiness.title")}
           </h2>
-          <p class="sp-card-subtitle">
-            Runtime health, bindings, and security posture (admin only; no secrets exposed).
-          </p>
+          <p class="sp-card-subtitle">{t("settings.readiness.subtitle")}</p>
         </div>
         <Button
           type="button"
@@ -295,7 +294,7 @@ export function SystemReadinessCard(props: {
           onClick={() => void loadStatus()}
         >
           <IconRefresh />
-          {loading() ? "Checking…" : "Refresh"}
+          {loading() ? t("settings.readiness.checking") : t("settings.readiness.refresh")}
         </Button>
       </div>
 
@@ -407,28 +406,28 @@ export function SystemReadinessCard(props: {
             </li>
 
             <Show when={s().telemetry}>
-              {(t) => (
+              {(tel) => (
                 <li class="settings-alias-row">
                   <div class="settings-alias-info">
-                    <span class="settings-alias-address">Runtime Telemetry</span>
+                    <span class="settings-alias-address">{t("settings.readiness.telemetry")}</span>
                     <span class="status-badge status-badge-muted mono">
-                      {t().requestsTotal} reqs · avg {t().avgDurationMs}ms
+                      {tel().requestsTotal} reqs · avg {tel().avgDurationMs}ms
                     </span>
                   </div>
                   <span
                     class={[
                       "status-badge",
                       {
-                        "status-badge-error": t().errors5xx > 0,
-                        "status-badge-warn": t().errors5xx === 0 && t().errors4xx > 0,
+                        "status-badge-error": tel().errors5xx > 0,
+                        "status-badge-warn": tel().errors5xx === 0 && tel().errors4xx > 0,
                       },
                     ]}
                   >
-                    {t().errors5xx > 0
-                      ? `${t().errors5xx} 5xx`
-                      : t().errors4xx > 0
-                        ? `${t().errors4xx} 4xx`
-                        : "Healthy"}
+                    {tel().errors5xx > 0
+                      ? `${tel().errors5xx} 5xx`
+                      : tel().errors4xx > 0
+                        ? `${tel().errors4xx} 4xx`
+                        : t("settings.readiness.healthy")}
                   </span>
                 </li>
               )}
@@ -495,105 +494,116 @@ export function AppearanceSettings(props: { onNotify: SettingsDialogProps["onNot
       <div class="settings-appearance">
         <div>
           <h2 id="appearance-heading" class="sp-card-title">
-            Appearance
+            {t("settings.appearance.title")}
           </h2>
-          <p class="sp-card-subtitle">Choose a theme for this browser.</p>
+          <p class="sp-card-subtitle">{t("settings.appearance.subtitle")}</p>
         </div>
         <SegmentedControl<ThemePreference>
           value={themePreference()}
-          aria-label="Theme"
+          aria-label={t("settings.appearance.title")}
           onValueChange={(next) => {
             if (next) setThemePreference(next);
           }}
         >
           <SegmentedControlIndicator />
-          <SegmentedControlItem value="system">System</SegmentedControlItem>
-          <SegmentedControlItem value="light">Light</SegmentedControlItem>
-          <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
+          <SegmentedControlItem value="system">{t("settings.theme.system")}</SegmentedControlItem>
+          <SegmentedControlItem value="light">{t("settings.theme.light")}</SegmentedControlItem>
+          <SegmentedControlItem value="dark">{t("settings.theme.dark")}</SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+      <div class="settings-appearance settings-appearance-divider">
+        <div>
+          <h3 id="language-heading" class="sp-card-title">
+            {t("settings.language.title")}
+          </h3>
+          <p class="sp-card-subtitle">{t("settings.language.subtitle")}</p>
+        </div>
+        <SegmentedControl<Locale>
+          value={locale()}
+          aria-label={t("settings.language.title")}
+          onValueChange={(next) => {
+            if (next) setLocale(next);
+          }}
+        >
+          <SegmentedControlIndicator />
+          <SegmentedControlItem value="en">English</SegmentedControlItem>
+          <SegmentedControlItem value="zh">中文</SegmentedControlItem>
         </SegmentedControl>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>
           <h3 id="body-format-heading" class="sp-card-title">
-            Default message view
+            {t("settings.bodyFormat.title")}
           </h3>
-          <p class="sp-card-subtitle">
-            Choose how messages are displayed by default in this browser.
-          </p>
+          <p class="sp-card-subtitle">{t("settings.bodyFormat.subtitle")}</p>
         </div>
         <SegmentedControl<BodyFormatPreference>
           value={bodyFormatPreference()}
-          aria-label="Default message view"
+          aria-label={t("settings.bodyFormat.title")}
           onValueChange={(next) => {
             if (next) setBodyFormatPreference(next);
           }}
         >
           <SegmentedControlIndicator />
-          <SegmentedControlItem value="html">HTML</SegmentedControlItem>
-          <SegmentedControlItem value="plain">Plain</SegmentedControlItem>
+          <SegmentedControlItem value="html">{t("reader.viewHtml")}</SegmentedControlItem>
+          <SegmentedControlItem value="plain">{t("reader.viewPlain")}</SegmentedControlItem>
         </SegmentedControl>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>
-          <h3 class="sp-card-title">Conversation view</h3>
-          <p class="sp-card-subtitle">
-            Group replies into threaded conversations in your message list and reader.
-          </p>
+          <h3 class="sp-card-title">{t("settings.threadView.title")}</h3>
+          <p class="sp-card-subtitle">{t("settings.threadView.subtitle")}</p>
         </div>
         <Switch
           checked={threadView()}
           onCheckedChange={(next) => setThreadView(next)}
-          aria-label="Group messages into conversations"
+          aria-label={t("settings.threadView.title")}
         >
           <SwitchThumb />
         </Switch>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>
-          <h3 class="sp-card-title">Unread count in tab title</h3>
-          <p class="sp-card-subtitle">Prefix the browser tab title with the inbox unread count.</p>
+          <h3 class="sp-card-title">{t("settings.tabBadge.title")}</h3>
+          <p class="sp-card-subtitle">{t("settings.tabBadge.subtitle")}</p>
         </div>
         <Switch
           checked={titleUnreadBadge()}
           onCheckedChange={(next) => setTitleUnreadBadge(next)}
-          aria-label="Show unread count in tab title"
+          aria-label={t("settings.tabBadge.title")}
         >
           <SwitchThumb />
         </Switch>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>
-          <h3 class="sp-card-title">Flash tab title on new mail</h3>
-          <p class="sp-card-subtitle">
-            Alternate the tab title when a new message arrives in the background.
-          </p>
+          <h3 class="sp-card-title">{t("settings.tabFlash.title")}</h3>
+          <p class="sp-card-subtitle">{t("settings.tabFlash.subtitle")}</p>
         </div>
         <Switch
           checked={titleFlashOnNew()}
           onCheckedChange={(next) => setTitleFlashOnNew(next)}
-          aria-label="Flash tab title on new mail"
+          aria-label={t("settings.tabFlash.title")}
         >
           <SwitchThumb />
         </Switch>
       </div>
       <div class="settings-appearance settings-appearance-divider">
         <div>
-          <h3 class="sp-card-title">Browser notifications</h3>
-          <p class="sp-card-subtitle">
-            Show desktop alerts when new mail arrives while this tab is inactive.
-          </p>
+          <h3 class="sp-card-title">{t("settings.browserNotify.title")}</h3>
+          <p class="sp-card-subtitle">{t("settings.browserNotify.subtitle")}</p>
         </div>
         <div style={{ display: "flex", "align-items": "center", gap: "0.625rem" }}>
           <Show when={browserNotifications() && supported}>
             <Button type="button" onClick={sendTestNotification}>
-              Test
+              {t("settings.browserNotify.test")}
             </Button>
           </Show>
           <Switch
             checked={browserNotifications()}
             disabled={!supported}
             onCheckedChange={(next) => void toggleBrowserNotifications(next)}
-            aria-label="Enable browser notifications"
+            aria-label={t("settings.browserNotify.title")}
           >
             <SwitchThumb />
           </Switch>

@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { Button } from "@ui-sdk/solid/button";
 import { Separator } from "@ui-sdk/solid/separator";
 import { For, Show, createMemo, createSignal, onSettled } from "solid-js";
+import { folderLabel, t } from "../i18n";
 import { siteName } from "../site";
 import type { AddressItem, Folder, SettingsTab } from "../types";
 import {
@@ -77,7 +78,7 @@ function UnreadCount(props: { count: number }) {
 function formatRemainingTtl(expiresAt: number | null | undefined): string | null {
   if (!expiresAt) return null;
   const diffSec = expiresAt - Math.floor(Date.now() / 1000);
-  if (diffSec <= 0) return "Expired";
+  if (diffSec <= 0) return t("nav.badge.expired");
   if (diffSec < 3600) return `${Math.max(1, Math.ceil(diffSec / 60))}m`;
   if (diffSec < 86400) return `${Math.ceil(diffSec / 3600)}h`;
   return `${Math.ceil(diffSec / 86400)}d`;
@@ -296,17 +297,17 @@ export function MailboxNav(props: MailboxNavProps) {
           <span class="alias-badges">
             <Show when={item.kind === "temp"}>
               <span class="alias-badge alias-badge-temp">
-                {item.purgedAt ? "Purged" : (ttlLabel() ?? "Temp")}
+                {item.purgedAt ? t("nav.badge.purged") : (ttlLabel() ?? t("nav.badge.temp"))}
               </span>
             </Show>
             <Show when={item.kind === "auto"}>
-              <span class="alias-badge alias-badge-auto">Auto</span>
+              <span class="alias-badge alias-badge-auto">{t("nav.badge.auto")}</span>
             </Show>
             <Show when={!item.enabled}>
-              <span class="alias-badge alias-badge-muted">Disabled</span>
+              <span class="alias-badge alias-badge-muted">{t("nav.badge.disabled")}</span>
             </Show>
             <Show when={item.isDefault}>
-              <span class="alias-badge">Default</span>
+              <span class="alias-badge">{t("nav.badge.default")}</span>
             </Show>
             <UnreadCount count={props.unreadByAlias[item.address] ?? 0} />
           </span>
@@ -344,19 +345,19 @@ export function MailboxNav(props: MailboxNavProps) {
             type="button"
             class="nav-compose-btn"
             data-variant="solid"
-            title="Compose (c)"
+            title={`${t("nav.compose")} (c)`}
             onClick={() => props.onOpenCompose()}
           >
             <span class="nav-compose-btn-label">
               <IconCompose />
-              <span>Compose</span>
+              <span>{t("nav.compose")}</span>
             </span>
           </Button>
           <Show when={props.onCreateTempAddress}>
             <Button
               type="button"
               class="nav-temp-btn"
-              title="Generate disposable alias"
+              title={t("nav.temp")}
               aria-expanded={tempOpen() ? "true" : "false"}
               onClick={() => {
                 if (!tempOpen()) {
@@ -367,7 +368,7 @@ export function MailboxNav(props: MailboxNavProps) {
               }}
             >
               <IconPlus />
-              <span>Temp</span>
+              <span>{t("nav.temp")}</span>
             </Button>
           </Show>
         </div>
@@ -377,7 +378,7 @@ export function MailboxNav(props: MailboxNavProps) {
             <input
               type="text"
               class="temp-note-input"
-              placeholder="Note (e.g. Cursor, QA)…"
+              placeholder={t("nav.tempNotePlaceholder")}
               maxlength={80}
               disabled={creatingTemp()}
               value={tempNote()}
@@ -422,12 +423,12 @@ export function MailboxNav(props: MailboxNavProps) {
                   disabled={creatingTemp()}
                   onChange={(e) => setTempAutoPurge(e.currentTarget.checked)}
                 />
-                <span>Auto-purge after expiry</span>
+                <span>{t("nav.autoPurgeAfterExpiry")}</span>
               </label>
             </Show>
             <div class="temp-creator-actions">
               <button type="submit" class="temp-submit-btn" disabled={creatingTemp()}>
-                {creatingTemp() ? "Creating…" : "Generate & Copy"}
+                {creatingTemp() ? t("nav.creating") : t("nav.generateAndCopy")}
               </button>
             </div>
           </form>
@@ -444,7 +445,7 @@ export function MailboxNav(props: MailboxNavProps) {
               onClick={() => props.onSelectFolder(item.id)}
             >
               {item.icon()}
-              <span>{item.label}</span>
+              <span>{folderLabel(item.id)}</span>
               <Show when={item.id === "inbox"}>
                 <UnreadCount count={props.inboxUnread} />
               </Show>
@@ -457,20 +458,20 @@ export function MailboxNav(props: MailboxNavProps) {
 
       <div
         class="nav-section nav-aliases"
-        aria-label="Aliases"
+        aria-label={t("nav.aliases")}
         onScroll={() => {
           if (contextMenu()) setContextMenu(null);
         }}
       >
         <div class="nav-aliases-sticky">
           <div class="nav-section-header">
-            <span class="nav-section-title">Aliases</span>
+            <span class="nav-section-title">{t("nav.aliases")}</span>
             <button
               type="button"
               class="nav-manage-btn"
               onClick={() => props.onOpenSettings("aliases")}
             >
-              Manage
+              {t("nav.manage")}
             </button>
           </div>
 
@@ -481,8 +482,8 @@ export function MailboxNav(props: MailboxNavProps) {
             <input
               type="text"
               class="alias-filter-input"
-              placeholder="Filter aliases…"
-              aria-label="Filter aliases"
+              placeholder={t("nav.filterAliases")}
+              aria-label={t("nav.filterAliases")}
               value={aliasFilter()}
               onInput={(e) => setAliasFilter(e.currentTarget.value)}
               onKeyDown={(e) => {
@@ -514,7 +515,7 @@ export function MailboxNav(props: MailboxNavProps) {
                 aria-current={props.selectedAddress === "" ? "true" : undefined}
                 onClick={() => props.onSelectAddress("")}
               >
-                <span class="alias-label">All addresses</span>
+                <span class="alias-label">{t("nav.allAddresses")}</span>
                 <UnreadCount count={props.inboxUnread} />
               </button>
             </li>
@@ -524,7 +525,7 @@ export function MailboxNav(props: MailboxNavProps) {
             when={filteredAddresses().length > 0}
             fallback={
               <Show when={normalizedAliasFilter()}>
-                <li class="alias-filter-empty">No matching aliases</li>
+                <li class="alias-filter-empty">{t("nav.noMatchingAliases")}</li>
               </Show>
             }
           >
@@ -574,11 +575,11 @@ export function MailboxNav(props: MailboxNavProps) {
         <div class="nav-footer-actions">
           <button type="button" class="nav-footer-btn" onClick={() => props.onOpenSettings()}>
             <IconSettings />
-            <span>Settings</span>
+            <span>{t("nav.settings")}</span>
           </button>
           <button type="button" class="nav-footer-btn" onClick={() => props.onLogout()}>
             <IconLogout />
-            <span>Sign out</span>
+            <span>{t("nav.signOut")}</span>
           </button>
         </div>
       </div>
@@ -640,7 +641,7 @@ export function MailboxNav(props: MailboxNavProps) {
                   }}
                 >
                   <IconCopy />
-                  <span>Copy address</span>
+                  <span>{t("nav.copyAddress")}</span>
                 </button>
               </Show>
               <Show when={props.onToggleAddress}>
@@ -655,7 +656,7 @@ export function MailboxNav(props: MailboxNavProps) {
                   }}
                 >
                   {menu().item.enabled ? <IconSlashCircle /> : <IconCheckCircle />}
-                  <span>{menu().item.enabled ? "Disable alias" : "Enable alias"}</span>
+                  <span>{menu().item.enabled ? t("nav.disableAlias") : t("nav.enableAlias")}</span>
                 </button>
               </Show>
               <button
@@ -668,7 +669,7 @@ export function MailboxNav(props: MailboxNavProps) {
                 }}
               >
                 <IconSettings />
-                <span>Manage aliases</span>
+                <span>{t("nav.manageAliases")}</span>
               </button>
             </div>
           </>

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MESSAGES, detectInitialLocale, normalizeLocale, translate } from "../src/i18n/core.ts";
 import {
   FOLDERS,
   SETTINGS_TABS,
@@ -1475,4 +1476,31 @@ test("draft attachments: upload, save, reload, update (keep + add + remove), sen
     sqlite.close();
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("i18n dictionaries maintain strict key parity, interpolation, and locale detection", () => {
+  const enKeys = Object.keys(MESSAGES.en).sort();
+  const zhKeys = Object.keys(MESSAGES.zh).sort();
+  assert.deepEqual(zhKeys, enKeys, "zh and en dictionaries must have identical keys");
+
+  for (const key of enKeys) {
+    assert.ok(MESSAGES.en[key].trim().length > 0, `empty en message for ${key}`);
+    assert.ok(MESSAGES.zh[key].trim().length > 0, `empty zh message for ${key}`);
+  }
+
+  // Parameter interpolation
+  assert.equal(translate("en", "list.selectedCount", { count: 3 }), "3 selected");
+  assert.equal(translate("zh", "list.selectedCount", { count: 3 }), "已选 3 封");
+  assert.equal(translate("zh", "compose.savedAt", { time: "14:20" }), "已于 14:20 自动保存");
+
+  // Locale normalization & detection priority (stored > browser > default en)
+  assert.equal(normalizeLocale("zh-CN"), "zh");
+  assert.equal(normalizeLocale("ZH_TW"), "zh");
+  assert.equal(normalizeLocale("en-US"), "en");
+  assert.equal(normalizeLocale("fr-FR"), null);
+  assert.equal(detectInitialLocale("zh", ["en-US"]), "zh");
+  assert.equal(detectInitialLocale("en", ["zh-CN"]), "en");
+  assert.equal(detectInitialLocale(null, ["fr-FR", "zh-Hans-CN"]), "zh");
+  assert.equal(detectInitialLocale(null, ["ja-JP"]), "en");
+  assert.equal(detectInitialLocale(null, undefined), "en");
 });

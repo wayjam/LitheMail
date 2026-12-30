@@ -17,6 +17,7 @@ import {
   postVerify,
 } from "../api";
 import { formatTotpSecret } from "../format";
+import { locale, setLocale, t } from "../i18n";
 import { siteName } from "../site";
 import type { AuthPhase } from "../types";
 import { IconBrand, IconCheck, IconCopy, IconEye, IconEyeOff, IconShield } from "./Icons";
@@ -223,13 +224,23 @@ export function AuthView(props: AuthViewProps) {
   return (
     <main class="auth-shell">
       <div class="auth-container">
-        <header class="auth-brand-header">
+        <header
+          class="auth-brand-header"
+          style={{ display: "flex", "justify-content": "space-between", "align-items": "center" }}
+        >
           <div class="auth-brand-badge">
             <span class="auth-mark" aria-hidden="true">
               <IconBrand />
             </span>
             <span class="auth-wordmark">{siteName()}</span>
           </div>
+          <Button
+            type="button"
+            class="nc-btn-sm"
+            onClick={() => setLocale(locale() === "zh" ? "en" : "zh")}
+          >
+            {locale() === "zh" ? "EN" : "中文"}
+          </Button>
         </header>
 
         <section class="auth-card" aria-labelledby="auth-heading">
@@ -285,7 +296,7 @@ export function AuthView(props: AuthViewProps) {
 
               <form class="auth-form" onSubmit={handleLoginSubmit}>
                 <Field name="email">
-                  <FieldLabel>Email address</FieldLabel>
+                  <FieldLabel>{t("auth.email")}</FieldLabel>
                   <Input
                     type="email"
                     autocomplete="username"
@@ -298,7 +309,7 @@ export function AuthView(props: AuthViewProps) {
 
                 <Show when={!joining()}>
                   <Field name="password">
-                    <FieldLabel>Password</FieldLabel>
+                    <FieldLabel>{t("auth.password")}</FieldLabel>
                     <PasswordInput
                       value={password()}
                       onValueChange={(next) => setPassword(next)}
@@ -355,10 +366,10 @@ export function AuthView(props: AuthViewProps) {
                     disabled={submitting() || passkeyPending()}
                   >
                     {submitting()
-                      ? "Checking credentials…"
+                      ? t("auth.signingIn")
                       : joining()
                         ? "Continue setup"
-                        : "Sign in"}
+                        : t("auth.signIn")}
                   </Button>
                 </div>
 
@@ -373,9 +384,7 @@ export function AuthView(props: AuthViewProps) {
                     onClick={() => void handlePasskeySignIn()}
                   >
                     <IconShield />
-                    <span>
-                      {passkeyPending() ? "Waiting for passkey…" : "Sign in with Passkey"}
-                    </span>
+                    <span>{passkeyPending() ? t("auth.signingIn") : t("auth.passkey")}</span>
                   </button>
                 </Show>
               </form>
