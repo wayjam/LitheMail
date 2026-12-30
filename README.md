@@ -77,8 +77,8 @@ Preview LitheMail instantly with zero backend setup on the static demo site (aut
 ## Capabilities at a Glance
 
 - **Burner & Catch-All Aliases**: Generate readable random aliases (`amber-fox-4821@domain`) from the sidebar with 1-click copy, purpose notes, TTL (`1h` / `24h` / `7d` / permanent), right-click / mobile long-press quick actions, optional **Auto-Purge after expiry** (`0h` / `24h` / `7d` grace period via Cron), optional admin **Catch-all Auto-Capture** (`Auto` aliases), and multi-domain Cloudflare Email Routing sync.
-- **Full Webmail & FTS5 Search**: Inbox, Drafts, Sent, Archive, and Trash with `Cc`/`Bcc`, Reply/Forward, draft auto-save, multi-select batch actions, permanent delete, reader-level 1-click OTP copy, `List-Unsubscribe`, SQLite FTS5 full-text search across subject/sender/recipients/body, unread & per-alias filtering, and `.eml` batch import (up to 20 files per request).
-- **Dual Outbound Providers**: Send via [Resend](https://resend.com/) (`RESEND_API_KEY`) or Cloudflare Email Sending (`send_email` binding `EMAIL`), selectable via `OUTBOUND_PROVIDER` (`auto` / `resend` / `cloudflare`), with deterministic RFC 5322 `Message-ID` headers for reply threading.
+- **Full Webmail, Threading & PWA**: Inbox, Drafts, Sent, Archive, and Trash with optional conversation thread view, cross-tab polling sync, installable PWA (app shortcuts + `mailto:` protocol handler), `Cc`/`Bcc`, Reply/Forward, draft auto-save, multi-select batch actions, reader-level 1-click OTP copy, `List-Unsubscribe`, SQLite FTS5 full-text search, and `.eml` batch import (up to 20 files per request).
+- **Dual Outbound Providers & Delivery Tracking**: Send via [Resend](https://resend.com/) (`RESEND_API_KEY` or per-domain `RESEND_DOMAIN_CONFIGS`) or Cloudflare Email Sending (`send_email` binding `EMAIL`), with Svix-verified Resend delivery webhooks (`POST /api/webhooks/resend`), per-account send rate limits (`OUTBOUND_LIMIT_PER_MINUTE` / `OUTBOUND_LIMIT_PER_DAY`), and deterministic RFC 5322 `Message-ID` headers.
 - **Inbound Rules & Notifications**: Match incoming mail by `from`, `domain`, `subject`, `to`, or pure-header bulk detection (`is_bulk`) to `skip_notify`, `mark_read`, `archive`, `trash`, `reject`, or signed `webhook`. Push alerts to Webhook, Telegram, ntfy, or Bark with account defaults, per-alias `inherit` / `override` / `off` modes, delivery audit history, and automatic retries.
 - **JMAP & MCP Standards**: Full RFC 8620 / RFC 8621 JMAP server alongside a Streamable HTTP MCP server (`POST /mcp`, MCP `2025-03-26`) exposing `list_mailboxes`, `search_emails`, `read_email`, `create_draft`, `list_aliases`, `create_temp_alias`, and `disable_alias`.
 
@@ -121,8 +121,11 @@ Or deploy manually via Wrangler after setting your D1/R2 IDs, `MAIL_DOMAIN`, `MA
 
 ```sh
 pnpm build
-pnpm deploy
+pnpm deploy           # validates wrangler.jsonc, retries transient CF API errors
+pnpm deploy --dry-run # pre-flight config check only
 ```
+
+Administrators can also inspect live runtime health, D1 migration status, storage, outbound config, and security posture under **Settings → About → System Readiness** (`GET /api/admin/status`).
 
 ### Mode B: Self-Hosted Node.js / Docker + Cloudflare Email Relay
 
@@ -159,8 +162,12 @@ Provision these secrets through Wrangler (`wrangler secret put <NAME>`) or your 
 | `ADMIN_PASSWORD_HASH` | `pbkdf2-sha256:100000:<hex salt>:<hex SHA-256 digest>` for the initial password |
 | `SETUP_TOKEN` | Fresh random enrollment token (`openssl rand -hex 24`); open `/?setup=true` on first sign-in to enter it |
 | `NOTIFICATION_SECRET` | Fresh 32-byte random key encoded as 64 hex chars (`openssl rand -hex 32`) |
-| `RESEND_API_KEY` | *(Optional if using Cloudflare Email Sending)* Resend API key for your verified sender domain |
+| `RESEND_API_KEY` | *(Optional if using Cloudflare Email Sending)* Default Resend API key for your verified sender domain |
+| `RESEND_DOMAIN_CONFIGS` | *(Optional)* JSON map of per-domain Resend keys/overrides, e.g. `{"a.com":"re_...","b.com":{"apiKey":"re_...","from":"relay@b.com"}}` |
+| `RESEND_WEBHOOK_SECRET` | *(Optional)* Resend Svix webhook signing secret (`whsec_...`) for `POST /api/webhooks/resend` (or comma-separated `RESEND_WEBHOOK_SECRETS`) |
 | `OUTBOUND_PROVIDER` | *(Optional)* `auto` (default), `resend`, or `cloudflare` (requires `send_email` binding `EMAIL` in `wrangler.jsonc`) |
+| `OUTBOUND_LIMIT_PER_MINUTE` | *(Optional)* Per-account outbound send cap per minute (default `10`, set `0` to disable) |
+| `OUTBOUND_LIMIT_PER_DAY` | *(Optional)* Per-account outbound send cap per UTC day (default `200`, set `0` to disable) |
 | `CF_API_TOKEN` | *(Optional)* Cloudflare API token with Zone/Email Routing permissions for status checks & catch-all sync |
 | `INBOUND_RELAY_SECRET` | *(Optional)* Shared Bearer secret for Mode B streaming email relay (`POST /inbound/relay`) |
 | `RELAY_TARGET_URL` | *(Optional, Worker only)* `https://<your-server>/inbound/relay` to switch `email()` into zero-buffer streaming relay mode |

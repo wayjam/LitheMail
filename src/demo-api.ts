@@ -6,6 +6,7 @@ import type {
   AccountSummary,
   AddressItem,
   AddressesResponse,
+  AdminStatusResponse,
   AliasKind,
   AppTokenItem,
   CfDomainStatus,
@@ -814,4 +815,23 @@ export async function getNotificationDeliveries(
 ): Promise<NotificationDeliveriesResponse> {
   requireAuth();
   return { deliveries: [] };
+}
+
+export async function getAdminStatus(): Promise<AdminStatusResponse> {
+  requireAuth();
+  return {
+    version: "0.1.0",
+    runtime: "cloudflare",
+    database: { ok: true, latestMigration: "0007_outbound_delivery.sql" },
+    storage: { ok: true },
+    outbound: {
+      provider: "resend",
+      configured: true,
+      perDomainCount: 1,
+      webhookConfigured: true,
+    },
+    notifications: { secretConfigured: true },
+    security: { publicUrlHttps: true, setupTokenStillSet: false },
+    realtime: { enabled: false, transport: "none" },
+  };
 }

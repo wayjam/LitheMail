@@ -33,6 +33,7 @@ import {
   deletePasskey,
   deleteRule,
   getAccounts,
+  getAdminStatus,
   getAppTokens,
   getCfStatus,
   getNotificationDeliveries,
@@ -74,6 +75,7 @@ import { type ThemePreference, setThemePreference, themePreference } from "../th
 import type {
   AccountSummary,
   AddressItem,
+  AdminStatusResponse,
   AppTokenItem,
   CfDomainStatus,
   DeliveryOutcome,
@@ -1816,6 +1818,194 @@ function CloudflareRoutingCard(props: {
             )}
           </For>
         </ul>
+      </Show>
+    </section>
+  );
+}
+
+function SystemReadinessCard(props: {
+  active: boolean;
+  onNotify: SettingsDialogProps["onNotify"];
+}) {
+  const [status, setStatus] = createSignal<AdminStatusResponse | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+
+  async function loadStatus() {
+    if (loading()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await getAdminStatus();
+      setStatus(res);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load system status.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  createEffect(
+    () => props.active,
+    (active) => {
+      if (active) void loadStatus();
+    },
+  );
+
+  const outboundLabel = (outbound: AdminStatusResponse["outbound"]) => {
+    const provider =
+      outbound.provider === "resend"
+        ? "Resend"
+        : outbound.provider === "cloudflare"
+          ? "Cloudflare Email"
+          : "None";
+    const parts = [provider];
+    if (outbound.perDomainCount > 0) {
+      parts.push(
+        `${outbound.perDomainCount} domain override${outbound.perDomainCount === 1 ? "" : "s"}`,
+      );
+    }
+    if (outbound.webhookConfigured) {
+      parts.push("Webhook active");
+    }
+    return parts.join(" · ");
+  };
+
+  const realtimeLabel = (realtime: AdminStatusResponse["realtime"]) => {
+    if (!realtime.enabled || realtime.transport === "none") return "Polling";
+    return realtime.transport === "ws" ? "WebSocket" : "SSE";
+  };
+
+  return (
+    <section class="sp-card" aria-labelledby="system-readiness-heading">
+      <div class="sp-card-header sp-card-header-between">
+        <div class="sp-card-head-text">
+          <h2 id="system-readiness-heading" class="sp-card-title">
+            System Readiness
+          </h2>
+          <p class="sp-card-subtitle">
+            Runtime health, bindings, and security posture (admin only; no secrets exposed).
+          </p>
+        </div>
+        <Button
+          type="button"
+          class="nc-btn-sm"
+          disabled={loading()}
+          onClick={() => void loadStatus()}
+        >
+          <IconRefresh />
+          {loading() ? "Checking…" : "Refresh"}
+        </Button>
+      </div>
+
+      <Show when={error()}>
+        {(msg) => (
+          <div class="alert-error" role="alert">
+            {msg()}
+          </div>
+        )}
+      </Show>
+
+      <Show when={loading() && !status()}>
+        <div class="pane-status" role="status">
+          Checking system status…
+        </div>
+      </Show>
+
+      <Show when={status()}>
+        {(s) => (
+          <ul class="settings-alias-list">
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Runtime &amp; Version</span>
+                <span class="status-badge status-badge-muted mono">v{s().version}</span>
+              </div>
+              <span class="status-badge status-badge-muted">
+                {s().runtime === "cloudflare" ? "Cloudflare Workers" : "Node.js"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Database</span>
+                <Show when={s().database.latestMigration}>
+                  {(migration) => (
+                    <span class="status-badge status-badge-muted mono">{migration()}</span>
+                  )}
+                </Show>
+              </div>
+              <span class={["status-badge", { "status-badge-error": !s().database.ok }]}>
+                {s().database.ok ? "OK" : "Error"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Blob Storage</span>
+              </div>
+              <span class={["status-badge", { "status-badge-error": !s().storage.ok }]}>
+                {s().storage.ok ? "OK" : "Error"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Outbound Mail</span>
+                <span class="status-badge status-badge-muted">{outboundLabel(s().outbound)}</span>
+              </div>
+              <span class={["status-badge", { "status-badge-muted": !s().outbound.configured }]}>
+                {s().outbound.configured ? "Configured" : "Not configured"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Notification Encryption</span>
+              </div>
+              <span
+                class={[
+                  "status-badge",
+                  { "status-badge-warn": !s().notifications.secretConfigured },
+                ]}
+              >
+                {s().notifications.secretConfigured ? "Secret set" : "Missing secret"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Security Posture</span>
+                <Show when={s().security.setupTokenStillSet}>
+                  <span class="status-badge status-badge-warn">SETUP_TOKEN still set</span>
+                </Show>
+              </div>
+              <span
+                class={[
+                  "status-badge",
+                  {
+                    "status-badge-warn": s().security.publicUrlHttps === false,
+                    "status-badge-muted": s().security.publicUrlHttps === null,
+                  },
+                ]}
+              >
+                {s().security.publicUrlHttps === true
+                  ? "HTTPS"
+                  : s().security.publicUrlHttps === false
+                    ? "HTTP only"
+                    : "PUBLIC_URL unset"}
+              </span>
+            </li>
+
+            <li class="settings-alias-row">
+              <div class="settings-alias-info">
+                <span class="settings-alias-address">Realtime Push</span>
+              </div>
+              <span class={["status-badge", { "status-badge-muted": !s().realtime.enabled }]}>
+                {realtimeLabel(s().realtime)}
+              </span>
+            </li>
+          </ul>
+        )}
       </Show>
     </section>
   );
@@ -3645,6 +3835,12 @@ export function SettingsDialog(props: SettingsDialogProps) {
                       </div>
                     </div>
                   </section>
+                  <Show when={props.isAdmin}>
+                    <SystemReadinessCard
+                      active={props.open && activeTab() === "about"}
+                      onNotify={props.onNotify}
+                    />
+                  </Show>
                 </div>
               </Show>
             </div>

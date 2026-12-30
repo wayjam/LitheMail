@@ -118,5 +118,6 @@ pnpm verify
 
 - `pnpm lint` runs Biome across the repository.
 - `pnpm check` typechecks both the frontend (`tsconfig.json`) and Worker (`worker/tsconfig.json`).
-- `pnpm test:properties` (`node --test scripts/properties.test.mjs`) validates invariants for pure-header bulk detection, OTP extraction, cursor-based pagination merging, and the Node self-hosted SQLite/FS adapter.
+- `pnpm test:properties` (`node --test scripts/properties.test.mjs`) validates invariants for pure-header bulk detection, OTP extraction, cursor-based pagination merging, router/PWA launch parsing, JMAP threading, per-domain Resend resolution, Svix webhooks, outbound rate limits, resilient deploy checks, admin readiness redaction, and the Node self-hosted SQLite/FS adapter.
+- `pnpm deploy --dry-run` validates `wrangler.jsonc` before running migrations or `wrangler deploy`.
 - `pnpm verify` runs `pnpm build`, `pnpm build:node`, property tests, and the end-to-end verification suite against isolated Miniflare D1/R2 storage (auth, JMAP discovery/API/upload/download/changes, app token Bearer/Basic auth, multi-domain & temporary aliases, catch-all auto-capture, auto-purge after expiry, Resend idempotent retries, inbound rules, FTS5 search, `.eml` import, all four notification channels, and `/mcp`).

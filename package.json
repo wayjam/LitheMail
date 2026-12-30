@@ -12,7 +12,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "deploy": "node scripts/deploy.mjs",
     "dev": "trap 'kill 0' EXIT INT TERM; pnpm run dev:worker & pnpm run dev:ui & wait",
     "dev:worker": "wrangler dev --ip 127.0.0.1",
     "dev:ui": "vite",

@@ -1,4 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
+import { adminStatusRoutes } from "./admin-status";
 import { authRoutes, authenticate, timingSafeBytesEqual } from "./auth";
 import type { Env } from "./env";
 import { HttpError } from "./http";
@@ -217,11 +218,13 @@ export function createApp(
   app.use("/api/rules", requireAuth);
   app.use("/api/rules/*", requireAuth);
   app.use("/api/import/*", requireAuth);
+  app.use("/api/admin/*", requireAuth);
 
   app.route("/api/addresses", addressRoutes);
   app.route("/api/notifications", notificationRoutes);
   app.route("/api/rules", ruleRoutes);
   app.route("/api/import", importRoutes);
+  app.route("/api/admin", adminStatusRoutes);
 
   return app;
 }

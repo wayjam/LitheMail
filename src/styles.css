@@ -4361,6 +4361,18 @@ textarea:focus-visible,
   color: var(--fg-muted);
 }
 
+.status-badge.status-badge-warn {
+  border-color: color-mix(in srgb, var(--signal-amber) 30%, transparent);
+  background: var(--signal-amber-subtle);
+  color: var(--signal-amber);
+}
+
+.status-badge.status-badge-error {
+  border-color: color-mix(in srgb, var(--signal-red) 30%, transparent);
+  background: var(--signal-red-subtle);
+  color: var(--signal-red);
+}
+
 .security-signout {
   display: flex;
   justify-content: flex-start;

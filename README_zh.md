@@ -77,8 +77,8 @@
 ## 核心功能一览
 
 - **临时别名与 Catch-All**：在侧边栏一键生成易读随机别名（如 `amber-fox-4821@domain`）并复制，支持用途备注、TTL（`1h` / `24h` / `7d` / 永久）、右键/长按快捷操作、可选 **过期自动清理**（通过 Cron 提供 `0h` / `24h` / `7d` 宽限期）、可选管理员 **Catch-all 自动捕获**（`Auto` 别名）以及多域名 Cloudflare Email Routing 同步。
-- **完整 Webmail 与 FTS5 搜索**：涵盖收件箱、草稿箱、已发送、归档和垃圾箱，支持 `Cc`/`Bcc`、回复/转发、草稿自动保存、多选批量操作、永久删除、阅读页一键复制验证码、`List-Unsubscribe`、基于 SQLite FTS5 的主题/发件人/收件人/正文全文检索、未读及按别名筛选，以及 `.eml` 批量导入（单次最多 20 封）。
-- **双发信通道支持**：支持通过 [Resend](https://resend.com/)（`RESEND_API_KEY`）或 Cloudflare Email Sending（`send_email` 绑定 `EMAIL`）发信，可通过 `OUTBOUND_PROVIDER`（`auto` / `resend` / `cloudflare`）切换，并生成符合 RFC 5322 的确定性 `Message-ID` 以保障邮件线索串联。
+- **完整 Webmail、会话线程与 PWA**：涵盖收件箱、草稿箱、已发送、归档和垃圾箱，支持可选会话线程视图、跨标签页轮询合并、可安装 PWA（快捷方式与 `mailto:` 协议处理）、`Cc`/`Bcc`、回复/转发、草稿自动保存、多选批量操作、阅读页一键复制验证码、`List-Unsubscribe`、SQLite FTS5 全文检索以及 `.eml` 批量导入（单次最多 20 封）。
+- **双发信通道与送达回执**：支持通过 [Resend](https://resend.com/)（`RESEND_API_KEY` 或按域名 `RESEND_DOMAIN_CONFIGS`）或 Cloudflare Email Sending（`send_email` 绑定 `EMAIL`）发信，内置 Svix 验签的 Resend 送达回执 Webhook（`POST /api/webhooks/resend`）、按账户发信限速（`OUTBOUND_LIMIT_PER_MINUTE` / `OUTBOUND_LIMIT_PER_DAY`）与确定性 RFC 5322 `Message-ID`。
 - **入站规则与消息通知**：支持按 `from`、`domain`、`subject`、`to` 或纯邮件头批量特征（`is_bulk`）匹配入站邮件，执行 `skip_notify`、`mark_read`、`archive`、`trash`、`reject` 或签名 `webhook` 动作。支持向 Webhook、Telegram、ntfy、Bark 推送提醒，提供账户默认配置、单别名 `inherit` / `override` / `off` 模式、投递审计记录与自动重试。
 - **JMAP 与 MCP 标准接口**：提供完整 RFC 8620 / RFC 8621 JMAP 服务端与 Streamable HTTP MCP 服务端（`POST /mcp`，MCP `2025-03-26`），开放 `list_mailboxes`、`search_emails`、`read_email`、`create_draft`、`list_aliases`、`create_temp_alias` 与 `disable_alias` 工具。
 
@@ -121,8 +121,11 @@ node -e 'const c=require("crypto"),s=c.randomBytes(16),p=process.argv[1];console
 
 ```sh
 pnpm build
-pnpm deploy
+pnpm deploy           # 校验 wrangler.jsonc 并在 Cloudflare API 临时故障时自动退避重试
+pnpm deploy --dry-run # 仅执行部署前配置预检
 ```
+
+管理员还可在 **设置 → About → System Readiness**（`GET /api/admin/status`）查看运行环境、D1 迁移版本、存储、发信配置与安全态势自检。
 
 ### 模式 B：自托管 Node.js / Docker + Cloudflare 邮件中继
 
@@ -159,8 +162,12 @@ DATA_DIR=./data INBOUND_RELAY_SECRET="<random-secret>" pnpm start:node
 | `ADMIN_PASSWORD_HASH` | 初始密码哈希，格式为 `pbkdf2-sha256:100000:<hex salt>:<hex SHA-256 digest>` |
 | `SETUP_TOKEN` | 随机初始化注册令牌（`openssl rand -hex 24`）；首次登录时访问 `/?setup=true` 并输入 |
 | `NOTIFICATION_SECRET` | 32 字节随机密钥，编码为 64 位十六进制字符（`openssl rand -hex 32`） |
-| `RESEND_API_KEY` | *（若仅使用 Cloudflare Email Sending 则可选）* 已验证发信域名的 Resend API 密钥 |
+| `RESEND_API_KEY` | *（若仅使用 Cloudflare Email Sending 则可选）* 默认 Resend API 密钥 |
+| `RESEND_DOMAIN_CONFIGS` | *（可选）* 按域名配置 Resend 密钥/发件人覆盖的 JSON 映射，如 `{"a.com":"re_...","b.com":{"apiKey":"re_...","from":"relay@b.com"}}` |
+| `RESEND_WEBHOOK_SECRET` | *（可选）* Resend Svix Webhook 签名密钥（`whsec_...`），用于 `POST /api/webhooks/resend`（多密钥可用逗号分隔的 `RESEND_WEBHOOK_SECRETS`） |
 | `OUTBOUND_PROVIDER` | *（可选）* `auto`（默认）、`resend` 或 `cloudflare`（需在 `wrangler.jsonc` 中配置 `send_email` 绑定 `EMAIL`） |
+| `OUTBOUND_LIMIT_PER_MINUTE` | *（可选）* 单账户每分钟发信上限（默认 `10`，设为 `0` 关闭） |
+| `OUTBOUND_LIMIT_PER_DAY` | *（可选）* 单账户每 UTC 日发信上限（默认 `200`，设为 `0` 关闭） |
 | `CF_API_TOKEN` | *（可选）* 具备 Zone / Email Routing 权限的 Cloudflare API 令牌，用于状态检查与 Catch-all 同步 |
 | `INBOUND_RELAY_SECRET` | *（可选）* 模式 B 流式邮件中继（`POST /inbound/relay`）的共享 Bearer 密钥 |
 | `RELAY_TARGET_URL` | *（可选，仅 Worker）* 设为 `https://<your-server>/inbound/relay`，使 `email()` 切换为零缓冲流式转发模式 |

@@ -7,6 +7,7 @@ import type {
   AccountSummary,
   AddressItem,
   AddressesResponse,
+  AdminStatusResponse,
   AliasKind,
   AppTokenItem,
   CfDomainStatus,
@@ -929,4 +930,8 @@ export function getNotificationDeliveries(limit = 20): Promise<NotificationDeliv
     `/api/notifications/deliveries?limit=${encodeURIComponent(String(limit))}`,
     { method: "GET" },
   );
+}
+
+export function getAdminStatus(): Promise<AdminStatusResponse> {
+  return requestJson<AdminStatusResponse>("/api/admin/status", { method: "GET" });
 }

@@ -214,3 +214,32 @@ export type SettingsTab =
   | "channels"
   | "security"
   | "about";
+
+export interface AdminStatusResponse {
+  version: string;
+  runtime: "cloudflare" | "node";
+  database: {
+    ok: boolean;
+    latestMigration: string | null;
+  };
+  storage: {
+    ok: boolean;
+  };
+  outbound: {
+    provider: "resend" | "cloudflare" | "none";
+    configured: boolean;
+    perDomainCount: number;
+    webhookConfigured: boolean;
+  };
+  notifications: {
+    secretConfigured: boolean;
+  };
+  security: {
+    publicUrlHttps: boolean | null;
+    setupTokenStillSet: boolean;
+  };
+  realtime: {
+    enabled: boolean;
+    transport: "ws" | "sse" | "none";
+  };
+}

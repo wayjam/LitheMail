@@ -985,3 +985,148 @@ test("outbound: Resend webhook Svix verification, monotonic transitions, JMAP ex
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("ops: deploy.mjs validates wrangler config placeholders and classifies retryable vs fatal failures", async () => {
+  const { classifyDeployFailure, validateWranglerConfig } = await import("./deploy.mjs");
+
+  const placeholderRes = validateWranglerConfig(`{
+    // comment
+    "name": "lithemail",
+    "d1_databases": [{ "binding": "DB", "database_name": "lithemail", "database_id": "00000000-0000-0000-0000-000000000000" }]
+  }`);
+  assert.equal(placeholderRes.ok, false);
+  assert.ok(placeholderRes.errors.some((e) => /placeholder/i.test(e)));
+
+  const replaceMeRes = validateWranglerConfig(`{
+    "name": "lithemail",
+    "d1_databases": [{ "binding": "DB", "database_name": "lithemail", "database_id": "REPLACE_WITH_D1_ID" }]
+  }`);
+  assert.equal(replaceMeRes.ok, false);
+
+  const validRes = validateWranglerConfig(`{
+    "name": "lithemail",
+    "d1_databases": [{ "binding": "DB", "database_name": "lithemail", "database_id": "12345678-1234-4123-8123-123456789abc" }]
+  }`);
+  assert.equal(validRes.ok, true);
+  assert.equal(validRes.databaseName, "DB");
+
+  assert.equal(classifyDeployFailure("HTTP 429 Too Many Requests").retryable, true);
+  assert.equal(classifyDeployFailure("Error: ECONNRESET socket hang up").retryable, true);
+  assert.equal(classifyDeployFailure("503 Service Unavailable").retryable, true);
+  assert.equal(classifyDeployFailure("SQLITE_ERROR: duplicate column name").retryable, false);
+  assert.equal(
+    classifyDeployFailure("Authentication error (401) Invalid API token").retryable,
+    false,
+  );
+  assert.equal(classifyDeployFailure("Missing wrangler.jsonc configuration").retryable, false);
+});
+
+test("ops: GET /api/admin/status enforces admin-only auth and never leaks raw secrets", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { applyMigrations, createFsAssets, createFsR2, createNodeApp, createSqliteD1 } =
+    await import("../dist-server/node.mjs");
+
+  const dir = await mkdtemp(join(tmpdir(), "mw-admin-status-"));
+  const sqlite = createSqliteD1(join(dir, "test.sqlite"));
+  try {
+    await applyMigrations(sqlite.raw, "migrations");
+
+    const secretApiKey = "re_secret_never_leak_999";
+    const secretWebhook = "whsec_secret_never_leak_888";
+    const secretNotif = "notif_secret_never_leak_777";
+    const secretSetup = "setup_token_never_leak_666";
+
+    const env = {
+      DB: sqlite.db,
+      MAIL: createFsR2(join(dir, "r2")),
+      ASSETS: createFsAssets("dist"),
+      MAIL_DOMAIN: "example.test",
+      ADMIN_EMAIL: "admin@example.test",
+      PUBLIC_URL: "https://mail.example.test",
+      RESEND_API_KEY: secretApiKey,
+      RESEND_DOMAIN_CONFIGS: JSON.stringify({ "a.example": "re_domain_secret_111" }),
+      RESEND_WEBHOOK_SECRET: secretWebhook,
+      NOTIFICATION_SECRET: secretNotif,
+      SETUP_TOKEN: secretSetup,
+      REALTIME_TRANSPORT: "sse",
+    };
+
+    const adminSession = "d".repeat(64);
+    const memberSession = "e".repeat(64);
+    const adminHash = createHash("sha256").update(adminSession).digest("hex");
+    const memberHash = createHash("sha256").update(memberSession).digest("hex");
+
+    sqlite.raw.exec(`
+      INSERT INTO auth_account (id, email, password_hash, totp_secret, last_totp_step, disabled)
+      VALUES
+        (1, NULL, 'hash', 'secret', 0, 0),
+        (2, 'member@example.test', 'hash', 'secret', 0, 0);
+      INSERT INTO auth_tokens (token_hash, kind, expires_at, account_id)
+      VALUES
+        ('${adminHash}', 'session', unixepoch() + 3600, 1),
+        ('${memberHash}', 'session', unixepoch() + 3600, 2);
+    `);
+
+    const { app } = createNodeApp();
+    const ctx = {
+      waitUntil(promise) {
+        promise.catch(() => {});
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    // 1. Unauthenticated -> 401
+    const unauth = await app.fetch(new Request("http://localhost/api/admin/status"), env, ctx);
+    assert.equal(unauth.status, 401);
+
+    // 2. Non-admin member -> 403
+    const nonAdmin = await app.fetch(
+      new Request("http://localhost/api/admin/status", {
+        headers: { Cookie: `lithemail_session=${memberSession}` },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(nonAdmin.status, 403);
+
+    // 3. Admin -> 200 with structured booleans and zero leaked secrets
+    const okRes = await app.fetch(
+      new Request("http://localhost/api/admin/status", {
+        headers: { Cookie: `lithemail_session=${adminSession}` },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(okRes.status, 200);
+    const rawText = await okRes.text();
+    for (const secret of [
+      secretApiKey,
+      secretWebhook,
+      secretNotif,
+      secretSetup,
+      "re_domain_secret_111",
+    ]) {
+      assert.equal(rawText.includes(secret), false, `Must not leak ${secret}`);
+    }
+    const payload = JSON.parse(rawText);
+    assert.equal(payload.runtime, "node");
+    assert.equal(payload.database.ok, true);
+    assert.equal(payload.storage.ok, true);
+    assert.equal(payload.outbound.provider, "resend");
+    assert.equal(payload.outbound.configured, true);
+    assert.equal(payload.outbound.perDomainCount, 1);
+    assert.equal(payload.outbound.webhookConfigured, true);
+    assert.equal(payload.notifications.secretConfigured, true);
+    assert.equal(payload.security.publicUrlHttps, true);
+    assert.equal(payload.security.setupTokenStillSet, true);
+    assert.equal(payload.realtime.enabled, true);
+    assert.equal(payload.realtime.transport, "sse");
+  } finally {
+    sqlite.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
