@@ -5,5 +5,6 @@ export type AppEnv = {
   Variables: {
     accountId: number;
     isAdmin: boolean;
+    requestId: string;
   };
 };

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { type ObservabilitySnapshot, getObservabilitySnapshot } from "./observability";
 import { hasResendConfigured, parseResendDomainConfigs } from "./outbound";
 import type { AppEnv } from "./types";
 import { resolveWebhookSecrets } from "./webhooks";
@@ -34,6 +35,7 @@ export interface AdminStatusPayload {
     enabled: boolean;
     transport: "ws" | "sse" | "none";
   };
+  telemetry: ObservabilitySnapshot;
 }
 
 async function detectLatestMigration(db: D1Database): Promise<string | null> {
@@ -141,6 +143,7 @@ adminStatusRoutes.get("/status", async (c) => {
       enabled: realtimeTransport !== "none",
       transport: realtimeTransport,
     },
+    telemetry: getObservabilitySnapshot(),
   };
 
   return c.json(payload);

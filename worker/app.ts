@@ -13,6 +13,7 @@ import {
 } from "./mail";
 import { mcpRoutes } from "./mcp";
 import { drainNotifications, notificationRoutes } from "./notifications";
+import { logEvent, recordRequestMetric, resolveRequestId } from "./observability";
 import { passkeyRoutes } from "./passkey";
 import { drainRuleWebhooks, ruleRoutes } from "./rules";
 import { DEFAULT_SITE_NAME, escapeHtml, resolveSiteName } from "./site";
@@ -30,7 +31,9 @@ async function timingSafeSecretEqual(provided: string, expected: string): Promis
 }
 
 export async function runScheduledTasks(env: Env): Promise<void> {
+  const started = Date.now();
   await Promise.all([drainNotifications(env), drainRuleWebhooks(env), expireTempAliases(env)]);
+  logEvent("info", "cron.completed", { durationMs: Date.now() - started });
 }
 
 export function createApp(
@@ -39,6 +42,39 @@ export function createApp(
   } = {},
 ): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
+
+  // Lightweight request correlation, Server-Timing, and structured telemetry
+  const observeRequest: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const requestId = resolveRequestId(c.req.header("X-Request-Id"));
+    c.set("requestId", requestId);
+    const start = Date.now();
+    await next();
+    const durationMs = Math.max(0, Date.now() - start);
+    const status = c.res.status;
+    c.res.headers.set("X-Request-Id", requestId);
+    c.res.headers.set("Server-Timing", `app;dur=${durationMs}`);
+    recordRequestMetric({
+      requestId,
+      method: c.req.method,
+      path: c.req.path,
+      status,
+      durationMs,
+    });
+    if (status >= 500 || durationMs >= 1500) {
+      logEvent(status >= 500 ? "error" : "warn", "http.request", {
+        requestId,
+        method: c.req.method,
+        path: c.req.path,
+        status,
+        durationMs,
+      });
+    }
+  };
+
+  app.use("/api/*", observeRequest);
+  app.use("/jmap/*", observeRequest);
+  app.use("/mcp", observeRequest);
+  app.use("/inbound/*", observeRequest);
 
   // Security headers & same-origin CSRF protection for all /api/* endpoints
   // External signed webhooks (/api/webhooks/*) are exempt from browser Origin checks.
@@ -58,18 +94,25 @@ export function createApp(
   });
 
   app.onError((error, c) => {
+    const requestId = c.get("requestId") || resolveRequestId(c.req.header("X-Request-Id"));
     let response: Response;
     if (error instanceof HttpError) {
-      response = c.json({ error: error.message }, error.status as 400);
+      response = c.json({ error: error.message, requestId }, error.status as 400);
       if (error.headers) {
         for (const [k, v] of Object.entries(error.headers)) {
           response.headers.set(k, v);
         }
       }
     } else {
-      console.error("LitheMail API request failed", c.req.method);
-      response = c.json({ error: "The server could not complete the request." }, 500);
+      logEvent("error", "http.unhandled_error", {
+        requestId,
+        method: c.req.method,
+        path: c.req.path,
+        message: error instanceof Error ? error.message : "Unknown error",
+      });
+      response = c.json({ error: "The server could not complete the request.", requestId }, 500);
     }
+    response.headers.set("X-Request-Id", requestId);
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
     return response;

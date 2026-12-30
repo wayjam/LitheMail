@@ -242,4 +242,20 @@ export interface AdminStatusResponse {
     enabled: boolean;
     transport: "ws" | "sse" | "none";
   };
+  telemetry?: {
+    startedAt: string;
+    requestsTotal: number;
+    errors4xx: number;
+    errors5xx: number;
+    avgDurationMs: number;
+    maxDurationMs: number;
+    recentErrors: {
+      ts: string;
+      requestId: string;
+      method: string;
+      path: string;
+      status: number;
+      message: string;
+    }[];
+  };
 }

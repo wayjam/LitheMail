@@ -405,6 +405,34 @@ export function SystemReadinessCard(props: {
                 {realtimeLabel(s().realtime)}
               </span>
             </li>
+
+            <Show when={s().telemetry}>
+              {(t) => (
+                <li class="settings-alias-row">
+                  <div class="settings-alias-info">
+                    <span class="settings-alias-address">Runtime Telemetry</span>
+                    <span class="status-badge status-badge-muted mono">
+                      {t().requestsTotal} reqs · avg {t().avgDurationMs}ms
+                    </span>
+                  </div>
+                  <span
+                    class={[
+                      "status-badge",
+                      {
+                        "status-badge-error": t().errors5xx > 0,
+                        "status-badge-warn": t().errors5xx === 0 && t().errors4xx > 0,
+                      },
+                    ]}
+                  >
+                    {t().errors5xx > 0
+                      ? `${t().errors5xx} 5xx`
+                      : t().errors4xx > 0
+                        ? `${t().errors4xx} 4xx`
+                        : "Healthy"}
+                  </span>
+                </li>
+              )}
+            </Show>
           </ul>
         )}
       </Show>

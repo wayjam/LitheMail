@@ -1193,3 +1193,91 @@ test("engineering: check-file-lines enforces default cap, legacy ratchet ceiling
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("observability: redacts sensitive fields, validates request IDs, and exposes headers + telemetry", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { resolveRequestId, sanitizeLogFields } = await import("../worker/observability.ts");
+  const { applyMigrations, createFsAssets, createFsR2, createNodeApp, createSqliteD1 } =
+    await import("../dist-server/node.mjs");
+
+  // 1. Unit checks for resolveRequestId & sanitizeLogFields
+  assert.equal(resolveRequestId("client-trace-1234"), "client-trace-1234");
+  assert.match(resolveRequestId("bad header\r\ninject"), /^req_[a-f0-9]{12}$/);
+  assert.match(resolveRequestId(null), /^req_[a-f0-9]{12}$/);
+
+  const sanitized = sanitizeLogFields({
+    requestId: "req_abc",
+    apiKey: "re_secret_123",
+    authorization: "Bearer xyz",
+    passwordHash: "hash_1",
+    cookie: "lithemail_session=abc",
+    status: 200,
+    ok: true,
+    note: "x".repeat(300),
+  });
+  assert.equal(sanitized.requestId, "req_abc");
+  assert.equal(sanitized.apiKey, "[REDACTED]");
+  assert.equal(sanitized.authorization, "[REDACTED]");
+  assert.equal(sanitized.passwordHash, "[REDACTED]");
+  assert.equal(sanitized.cookie, "[REDACTED]");
+  assert.equal(sanitized.status, 200);
+  assert.equal(sanitized.ok, true);
+  assert.equal(sanitized.note.length, 241);
+
+  // 2. End-to-end check on /api/admin/status headers & telemetry snapshot
+  const dir = await mkdtemp(join(tmpdir(), "mw-obs-"));
+  const sqlite = createSqliteD1(join(dir, "test.sqlite"));
+  try {
+    await applyMigrations(sqlite.raw, "migrations");
+    const env = {
+      DB: sqlite.db,
+      MAIL: createFsR2(join(dir, "r2")),
+      ASSETS: createFsAssets("dist"),
+      MAIL_DOMAIN: "example.test",
+      ADMIN_EMAIL: "admin@example.test",
+    };
+    const adminSession = "f".repeat(64);
+    const adminHash = createHash("sha256").update(adminSession).digest("hex");
+    sqlite.raw.exec(`
+      INSERT INTO auth_account (id, email, password_hash, totp_secret, last_totp_step, disabled)
+      VALUES (1, NULL, 'hash', 'secret', 0, 0);
+      INSERT INTO auth_tokens (token_hash, kind, expires_at, account_id)
+      VALUES ('${adminHash}', 'session', unixepoch() + 3600, 1);
+    `);
+
+    const { app } = createNodeApp();
+    const ctx = {
+      waitUntil(promise) {
+        promise.catch(() => {});
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    const res = await app.fetch(
+      new Request("http://localhost/api/admin/status", {
+        headers: {
+          Cookie: `lithemail_session=${adminSession}`,
+          "X-Request-Id": "trace-obs-999",
+        },
+      }),
+      env,
+      ctx,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("X-Request-Id"), "trace-obs-999");
+    assert.match(res.headers.get("Server-Timing") ?? "", /^app;dur=\d+$/);
+
+    const body = await res.json();
+    assert.ok(body.telemetry);
+    assert.equal(typeof body.telemetry.requestsTotal, "number");
+    assert.equal(typeof body.telemetry.avgDurationMs, "number");
+    assert.ok(Array.isArray(body.telemetry.recentErrors));
+  } finally {
+    sqlite.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
