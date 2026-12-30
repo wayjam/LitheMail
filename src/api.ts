@@ -2,6 +2,7 @@ import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
+import { buildDraftAttachmentPayload, mapJmapAttachments } from "./draft-attachments";
 import { withBasePath } from "./format";
 import type {
   AccountSummary,
@@ -14,6 +15,7 @@ import type {
   DeliveryStatus,
   Folder,
   LoginResponse,
+  MailAttachment,
   MailDetail,
   MailListResponse,
   MailMove,
@@ -478,19 +480,7 @@ function mapJmapEmailToDetail(email: Record<string, unknown>): MailDetail {
       ? (email.htmlBody[0] as { partId?: string }).partId
       : undefined;
 
-  const rawAtts = Array.isArray(email.attachments)
-    ? (email.attachments as Array<Record<string, unknown>>)
-    : [];
-  const attachments = rawAtts.map((att) => {
-    const blobId = String(att.blobId ?? "");
-    const pos = blobId.startsWith("att:") ? (blobId.split(":")[2] ?? "") : String(att.partId ?? "");
-    return {
-      id: pos,
-      name: String(att.name ?? "attachment"),
-      size: typeof att.size === "number" ? att.size : 0,
-      type: String(att.type ?? "application/octet-stream"),
-    };
-  });
+  const attachments = mapJmapAttachments(email.attachments);
 
   return {
     ...summary,
@@ -709,89 +699,9 @@ function parseEmailObjects(raw: string | undefined): Array<{ email: string }> {
     .map((email) => ({ email }));
 }
 
-export async function saveDraft(params: {
-  id?: string;
-  from: string;
-  to: string;
-  cc?: string;
-  bcc?: string;
-  subject: string;
-  text: string;
-  replyToId?: string;
-}): Promise<{ id: string }> {
-  const accountId = await ensureJmapAccountId();
-  const toList = parseEmailObjects(params.to);
-  const ccList = parseEmailObjects(params.cc);
-  const bccList = parseEmailObjects(params.bcc);
-
-  if (params.id) {
-    await jmapCall([
-      [
-        "Email/set",
-        {
-          accountId,
-          update: {
-            [params.id]: {
-              from: [{ email: params.from }],
-              to: toList,
-              cc: ccList,
-              bcc: bccList,
-              subject: params.subject,
-              bodyValues: { "1": { value: params.text } },
-            },
-          },
-        },
-        "d",
-      ],
-    ]);
-    return { id: params.id };
-  }
-
-  const res = await jmapCall([
-    [
-      "Email/set",
-      {
-        accountId,
-        create: {
-          draft: {
-            from: [{ email: params.from }],
-            to: toList,
-            cc: ccList,
-            bcc: bccList,
-            subject: params.subject,
-            mailboxIds: { drafts: true },
-            keywords: { $seen: true, $draft: true },
-            textBody: [{ partId: "1", type: "text/plain" }],
-            bodyValues: { "1": { value: params.text } },
-            ...(params.replyToId ? { xReplyToId: params.replyToId } : {}),
-          },
-        },
-      },
-      "d",
-    ],
-  ]);
-
-  const dRes = res.methodResponses[0]?.[1] ?? {};
-  const created = (dRes.created as Record<string, { id?: string }>)?.draft;
-  if (!created?.id) throw new ApiError(400, "Could not save draft.");
-  return { id: created.id };
-}
-
-export async function sendMail(params: {
-  draftId?: string;
-  from: string;
-  to: string;
-  cc?: string;
-  bcc?: string;
-  subject: string;
-  text: string;
-  files: readonly File[];
-  replyToId?: string;
-  idempotencyKey: string;
-}): Promise<{ id?: string }> {
-  const accountId = await ensureJmapAccountId();
-  const uploadedAttachments = await Promise.all(
-    params.files.map(async (file) => {
+async function uploadJmapFiles(accountId: string, files: readonly File[]) {
+  return Promise.all(
+    files.map(async (file) => {
       const uploaded = await requestJson<{ blobId: string; type: string; size: number }>(
         `/jmap/upload/${encodeURIComponent(accountId)}`,
         {
@@ -808,41 +718,127 @@ export async function sendMail(params: {
       };
     }),
   );
+}
 
-  const recipients = parseEmailObjects(params.to);
-  const ccList = parseEmailObjects(params.cc);
-  const bccList = parseEmailObjects(params.bcc);
+export async function saveDraft(params: {
+  id?: string;
+  from: string;
+  to: string;
+  cc?: string;
+  bcc?: string;
+  subject: string;
+  text: string;
+  replyToId?: string;
+  files?: readonly File[];
+  keptAttachments?: readonly MailAttachment[];
+}): Promise<{ id: string; attachments: MailAttachment[] }> {
+  const accountId = await ensureJmapAccountId();
+  const uploaded = params.files?.length ? await uploadJmapFiles(accountId, params.files) : [];
+  const attachments = buildDraftAttachmentPayload(params.id, params.keptAttachments, uploaded);
+  const fields = {
+    from: [{ email: params.from }],
+    to: parseEmailObjects(params.to),
+    cc: parseEmailObjects(params.cc),
+    bcc: parseEmailObjects(params.bcc),
+    subject: params.subject,
+    bodyValues: { "1": { value: params.text } },
+    ...(attachments !== undefined ? { attachments } : {}),
+  };
 
+  if (params.id) {
+    const res = await jmapCall([
+      ["Email/set", { accountId, update: { [params.id]: fields } }, "d"],
+      ["Email/get", { accountId, ids: [params.id], properties: ["id", "attachments"] }, "g"],
+    ]);
+    const dRes = res.methodResponses.find(([, , cid]) => cid === "d")?.[1] ?? {};
+    const notUpdated = dRes.notUpdated as Record<string, { description?: string }> | undefined;
+    if (notUpdated?.[params.id]) {
+      throw new ApiError(400, notUpdated[params.id].description || "Could not save draft.");
+    }
+    const gList =
+      (res.methodResponses.find(([, , cid]) => cid === "g")?.[1]?.list as Array<
+        Record<string, unknown>
+      >) ?? [];
+    return { id: params.id, attachments: mapJmapAttachments(gList[0]?.attachments) };
+  }
+
+  const res = await jmapCall([
+    [
+      "Email/set",
+      {
+        accountId,
+        create: {
+          draft: {
+            ...fields,
+            mailboxIds: { drafts: true },
+            keywords: { $seen: true, $draft: true },
+            textBody: [{ partId: "1", type: "text/plain" }],
+            ...(params.replyToId ? { xReplyToId: params.replyToId } : {}),
+          },
+        },
+      },
+      "d",
+    ],
+    [
+      "Email/get",
+      {
+        accountId,
+        "#ids": { resultOf: "d", name: "Email/set", path: "/created/draft/id" },
+        properties: ["id", "attachments"],
+      },
+      "g",
+    ],
+  ]);
+  const dRes = res.methodResponses.find(([, , cid]) => cid === "d")?.[1] ?? {};
+  const created = (dRes.created as Record<string, { id?: string }>)?.draft;
+  if (!created?.id) throw new ApiError(400, "Could not save draft.");
+  const gList =
+    (res.methodResponses.find(([, , cid]) => cid === "g")?.[1]?.list as Array<
+      Record<string, unknown>
+    >) ?? [];
+  return { id: created.id, attachments: mapJmapAttachments(gList[0]?.attachments) };
+}
+
+export async function sendMail(params: {
+  draftId?: string;
+  from: string;
+  to: string;
+  cc?: string;
+  bcc?: string;
+  subject: string;
+  text: string;
+  files: readonly File[];
+  keptAttachments?: readonly MailAttachment[];
+  replyToId?: string;
+  idempotencyKey: string;
+}): Promise<{ id?: string }> {
+  const accountId = await ensureJmapAccountId();
+  const uploaded = params.files.length ? await uploadJmapFiles(accountId, params.files) : [];
+  const attachments = buildDraftAttachmentPayload(params.draftId, params.keptAttachments, uploaded);
+  const fields = {
+    from: [{ email: params.from }],
+    to: parseEmailObjects(params.to),
+    cc: parseEmailObjects(params.cc),
+    bcc: parseEmailObjects(params.bcc),
+    subject: params.subject,
+    bodyValues: { "1": { value: params.text } },
+    ...(attachments !== undefined ? { attachments } : {}),
+  };
+  const submitCall = (emailId: string): [string, Record<string, unknown>, string] => [
+    "EmailSubmission/set",
+    {
+      accountId,
+      create: { send: { identityId: params.from, emailId } },
+      onSuccessUpdateEmail: {
+        "#send": { "mailboxIds/sent": true, "keywords/$draft": null, "keywords/$seen": true },
+      },
+    },
+    "s",
+  ];
   const methodCalls: Array<[string, Record<string, unknown>, string]> = params.draftId
     ? [
-        [
-          "Email/set",
-          {
-            accountId,
-            update: {
-              [params.draftId]: {
-                from: [{ email: params.from }],
-                to: recipients,
-                cc: ccList,
-                bcc: bccList,
-                subject: params.subject,
-                bodyValues: { "1": { value: params.text } },
-              },
-            },
-          },
-          "e",
-        ],
-        [
-          "EmailSubmission/set",
-          {
-            accountId,
-            create: { send: { identityId: params.from, emailId: params.draftId } },
-            onSuccessUpdateEmail: {
-              "#send": { "mailboxIds/sent": true, "keywords/$draft": null, "keywords/$seen": true },
-            },
-          },
-          "s",
-        ],
+        ["Email/set", { accountId, update: { [params.draftId]: fields } }, "e"],
+        submitCall(params.draftId),
       ]
     : [
         [
@@ -851,32 +847,16 @@ export async function sendMail(params: {
             accountId,
             create: {
               draft: {
-                from: [{ email: params.from }],
-                to: recipients,
-                cc: ccList,
-                bcc: bccList,
-                subject: params.subject,
+                ...fields,
                 keywords: { $seen: true, $draft: true },
                 textBody: [{ partId: "1", type: "text/plain" }],
-                bodyValues: { "1": { value: params.text } },
-                attachments: uploadedAttachments,
                 ...(params.replyToId ? { xReplyToId: params.replyToId } : {}),
               },
             },
           },
           "e",
         ],
-        [
-          "EmailSubmission/set",
-          {
-            accountId,
-            create: { send: { identityId: params.from, emailId: "#draft" } },
-            onSuccessUpdateEmail: {
-              "#send": { "mailboxIds/sent": true, "keywords/$draft": null, "keywords/$seen": true },
-            },
-          },
-          "s",
-        ],
+        submitCall("#draft"),
       ];
 
   const res = await jmapCall(methodCalls, { "Idempotency-Key": params.idempotencyKey });

@@ -195,6 +195,7 @@ export interface ComposeDraft {
   subject: string;
   text: string;
   replyToId?: string;
+  attachments?: MailAttachment[];
 }
 
 export type AuthPhase =

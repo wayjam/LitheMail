@@ -2,6 +2,12 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { authenticateJmap } from "./auth";
 import { authAccount, getDb, jmapBlobs, mailAddresses, mailAttachments, mailMessages } from "./db";
+import {
+  DraftAttachmentError,
+  deleteMessageAttachments,
+  resolveCreateAttachments,
+  syncDraftAttachments,
+} from "./draft-attachments";
 import type { Env } from "./env";
 import { HttpError } from "./http";
 import {
@@ -16,8 +22,6 @@ import {
   RESEND_KEY_LIFETIME,
   RESEND_TIMEOUT,
   type Thread,
-  type Upload,
-  attachmentInfo,
   attachmentStatements,
   contentKey,
   download,
@@ -1045,6 +1049,10 @@ async function applyEmailUpdate(
     }
   }
 
+  if (current.folder === "drafts" && Array.isArray(patch.attachments)) {
+    await syncDraftAttachments(env, accountId, id, patch.attachments);
+  }
+
   const { unread, json: keywordsJson } = serializeKeywords(keywords);
   const newMailbox = targetMoved ?? targetFolder;
   const changes: Array<{ entity: "Email" | "Mailbox"; objectId: string; changeType: "updated" }> = [
@@ -1233,44 +1241,7 @@ async function handleEmailSet(
         }
         const threadId = await resolveThreadId(env.DB, accountId, inReplyToRefs, id);
 
-        const uploads: Upload[] = [];
-        if (Array.isArray(obj.attachments)) {
-          let totalBytes = 0;
-          let pos = 1;
-          for (const att of obj.attachments) {
-            if (!att || typeof att !== "object") continue;
-            const a = att as Record<string, unknown>;
-            const blobId = typeof a.blobId === "string" ? a.blobId : "";
-            const blob = await env.DB.prepare(
-              "SELECT r2_key, type, size FROM jmap_blobs WHERE id = ? AND account_id = ?",
-            )
-              .bind(blobId, accountId)
-              .first<{ r2_key: string; type: string; size: number }>();
-            if (!blob) throw new JmapMethodError("blobNotFound", `Blob ${blobId} not found.`);
-            totalBytes += blob.size;
-            if (totalBytes > MAX_SEND_FILES_SIZE || pos > 100) {
-              throw new JmapMethodError(
-                "tooLarge",
-                "Attach up to 100 files totaling at most 20 MiB.",
-              );
-            }
-            const r2Obj = await env.MAIL.get(blob.r2_key);
-            if (!r2Obj)
-              throw new JmapMethodError("blobNotFound", `Blob ${blobId} missing from storage.`);
-            const content = await r2Obj.arrayBuffer();
-            uploads.push({
-              ...attachmentInfo(
-                pos,
-                typeof a.name === "string" ? a.name : `attachment-${pos}`,
-                typeof a.type === "string" ? a.type : blob.type,
-                content.byteLength,
-              ),
-              content,
-            });
-            pos += 1;
-          }
-        }
-
+        const uploads = await resolveCreateAttachments(env, accountId, obj.attachments);
         if (uploads.length > 0) {
           await storeAttachments(env, id, uploads);
         }
@@ -1335,7 +1306,10 @@ async function handleEmailSet(
         };
       } catch (err) {
         notCreated[clientId] = {
-          type: err instanceof JmapMethodError ? err.type : "invalidProperties",
+          type:
+            err instanceof JmapMethodError || err instanceof DraftAttachmentError
+              ? err.type
+              : "invalidProperties",
           description: err instanceof Error ? err.message : "Could not create email.",
         };
       }
@@ -1348,9 +1322,16 @@ async function handleEmailSet(
         notUpdated[id] = { type: "invalidPatch", description: "Invalid patch object." };
         continue;
       }
-      const ok = await applyEmailUpdate(env, accountId, id, patch as Record<string, unknown>);
-      if (ok) updated[id] = null;
-      else notUpdated[id] = { type: "notFound", description: "Message not found." };
+      try {
+        const ok = await applyEmailUpdate(env, accountId, id, patch as Record<string, unknown>);
+        if (ok) updated[id] = null;
+        else notUpdated[id] = { type: "notFound", description: "Message not found." };
+      } catch (err) {
+        notUpdated[id] = {
+          type: err instanceof DraftAttachmentError ? err.type : "invalidPatch",
+          description: err instanceof Error ? err.message : "Could not update email.",
+        };
+      }
     }
   }
 
@@ -1372,6 +1353,7 @@ async function handleEmailSet(
         notDestroyed[id] = { type: "notFound", description: "Message not found." };
         continue;
       }
+      await deleteMessageAttachments(env, id);
       await env.DB.batch([
         env.DB.prepare("DELETE FROM mail_messages WHERE id = ? AND account_id = ?").bind(
           id,

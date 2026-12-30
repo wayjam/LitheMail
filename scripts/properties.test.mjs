@@ -1281,3 +1281,198 @@ test("observability: redacts sensitive fields, validates request IDs, and expose
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("draft attachments: upload, save, reload, update (keep + add + remove), send, and destroy R2 cleanup", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { applyMigrations, createFsAssets, createFsR2, createNodeApp, createSqliteD1 } =
+    await import("../dist-server/node.mjs");
+
+  const dir = await mkdtemp(join(tmpdir(), "mw-draft-att-"));
+  const sqlite = createSqliteD1(join(dir, "test.sqlite"));
+  try {
+    await applyMigrations(sqlite.raw, "migrations");
+
+    const sentPayloads = [];
+    const env = {
+      DB: sqlite.db,
+      MAIL: createFsR2(join(dir, "r2")),
+      ASSETS: createFsAssets("dist"),
+      MAIL_DOMAIN: "example.test",
+      ADMIN_EMAIL: "admin@example.test",
+      OUTBOUND_PROVIDER: "cloudflare",
+      EMAIL: {
+        async send(msg) {
+          sentPayloads.push(msg);
+          return { messageId: `<cf-draft-${Date.now()}@example.test>` };
+        },
+      },
+    };
+
+    const rawSession = "a".repeat(64);
+    const sessionHash = createHash("sha256").update(rawSession).digest("hex");
+    sqlite.raw.exec(`
+      INSERT INTO auth_account (id, email, password_hash, totp_secret, last_totp_step, disabled)
+      VALUES (1, NULL, 'hash', 'secret', 0, 0);
+      INSERT INTO auth_tokens (token_hash, kind, expires_at, account_id)
+      VALUES ('${sessionHash}', 'session', unixepoch() + 3600, 1);
+      INSERT INTO mail_addresses (address, is_default, account_id, enabled, kind)
+      VALUES ('box@example.test', 1, 1, 1, 'permanent');
+    `);
+
+    const { app } = createNodeApp();
+    const ctx = {
+      waitUntil(p) {
+        p.catch(() => {});
+      },
+      passThroughOnException() {},
+      props: {},
+    };
+
+    const uploadBlob = async (text, type = "text/plain") => {
+      const res = await app.fetch(
+        new Request("http://localhost/jmap/upload/1", {
+          method: "POST",
+          headers: {
+            "Content-Type": type,
+            Origin: "http://localhost",
+            Cookie: `lithemail_session=${rawSession}`,
+          },
+          body: text,
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(res.status, 201);
+      return res.json();
+    };
+
+    const jmap = async (methodCalls) => {
+      const res = await app.fetch(
+        new Request("http://localhost/jmap/api", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "http://localhost",
+            Cookie: `lithemail_session=${rawSession}`,
+          },
+          body: JSON.stringify({
+            using: [
+              "urn:ietf:params:jmap:core",
+              "urn:ietf:params:jmap:mail",
+              "urn:ietf:params:jmap:submission",
+            ],
+            methodCalls,
+          }),
+        }),
+        env,
+        ctx,
+      );
+      assert.equal(res.status, 200);
+      return res.json();
+    };
+
+    // 1. Upload first file and create draft with attachment
+    const blob1 = await uploadBlob("first-attachment-content");
+    const createRes = await jmap([
+      [
+        "Email/set",
+        {
+          accountId: "1",
+          create: {
+            draft: {
+              from: [{ email: "box@example.test" }],
+              to: [{ email: "dest@example.org" }],
+              subject: "Draft with attachments",
+              mailboxIds: { drafts: true },
+              keywords: { $seen: true, $draft: true },
+              textBody: [{ partId: "1", type: "text/plain" }],
+              bodyValues: { 1: { value: "Draft body v1" } },
+              attachments: [{ blobId: blob1.blobId, name: "one.txt", type: "text/plain" }],
+            },
+          },
+        },
+        "c1",
+      ],
+      [
+        "Email/get",
+        {
+          accountId: "1",
+          "#ids": { resultOf: "c1", name: "Email/set", path: "/created/draft/id" },
+          properties: ["id", "attachments"],
+        },
+        "g1",
+      ],
+    ]);
+    const draftId = createRes.methodResponses[0][1].created.draft.id;
+    const atts1 = createRes.methodResponses[1][1].list[0].attachments;
+    assert.equal(atts1.length, 1);
+    assert.equal(atts1[0].name, "one.txt");
+    assert.equal(atts1[0].blobId, `att:${draftId}:1`);
+
+    // 2. Upload second file, update draft to keep first + add second
+    const blob2 = await uploadBlob("second-attachment-content");
+    const update1 = await jmap([
+      [
+        "Email/set",
+        {
+          accountId: "1",
+          update: {
+            [draftId]: {
+              subject: "Draft v2",
+              attachments: [
+                { blobId: `att:${draftId}:1`, name: "one.txt", type: "text/plain" },
+                { blobId: blob2.blobId, name: "two.txt", type: "text/plain" },
+              ],
+            },
+          },
+        },
+        "u1",
+      ],
+      ["Email/get", { accountId: "1", ids: [draftId], properties: ["id", "attachments"] }, "g2"],
+    ]);
+    assert.ok(draftId in update1.methodResponses[0][1].updated);
+    const atts2 = update1.methodResponses[1][1].list[0].attachments;
+    assert.equal(atts2.length, 2);
+    assert.deepEqual(
+      atts2.map((a) => a.name),
+      ["one.txt", "two.txt"],
+    );
+
+    // 3. Remove first attachment, keep only second -> positions compact to 1 and stale R2 pos 2 is deleted
+    const update2 = await jmap([
+      [
+        "Email/set",
+        {
+          accountId: "1",
+          update: {
+            [draftId]: {
+              attachments: [{ blobId: `att:${draftId}:2`, name: "two.txt", type: "text/plain" }],
+            },
+          },
+        },
+        "u2",
+      ],
+      ["Email/get", { accountId: "1", ids: [draftId], properties: ["id", "attachments"] }, "g3"],
+    ]);
+    const atts3 = update2.methodResponses[1][1].list[0].attachments;
+    assert.equal(atts3.length, 1);
+    assert.equal(atts3[0].name, "two.txt");
+    assert.equal(atts3[0].blobId, `att:${draftId}:1`);
+
+    // Verify kept attachment bytes at position 1 and stale position 2 removed from R2
+    const keptObj = await env.MAIL.get(`mail/${draftId}/attachments/1`);
+    assert.equal(await keptObj.text(), "second-attachment-content");
+    assert.equal(await env.MAIL.head(`mail/${draftId}/attachments/2`), null);
+
+    // 4. Destroy draft -> deletes remaining R2 attachment object too
+    const delRes = await jmap([["Email/set", { accountId: "1", destroy: [draftId] }, "d1"]]);
+    assert.deepEqual(delRes.methodResponses[0][1].destroyed, [draftId]);
+    assert.equal(await env.MAIL.head(`mail/${draftId}/attachments/1`), null);
+  } finally {
+    sqlite.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

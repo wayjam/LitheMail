@@ -23,7 +23,6 @@ export const LEGACY_MAX_LINES = {
   "worker/mail.ts": 1291,
   "src/components/MessageList.tsx": 1146,
   "src/api.ts": 937,
-  "src/demo-api.ts": 837,
   "worker/notifications.ts": 820,
   "worker/mcp.ts": 801,
 };

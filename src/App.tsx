@@ -958,6 +958,7 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
       bcc: message.bcc,
       subject: message.subject,
       text: message.text ?? "",
+      attachments: message.attachments,
     });
     setComposeOpen(true);
   }
@@ -1637,12 +1638,10 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
               void refreshMessages({ silent: true });
             }
           }}
-          onDraftSaved={() => {
-            props.onNotify("Draft saved", "success");
+          onDraftSaved={(opts) => {
+            if (!opts?.silent) props.onNotify("Draft saved", "success");
             tabSync?.broadcastMailChanged();
-            if (folder() === "drafts") {
-              void refreshMessages({ silent: true });
-            }
+            if (folder() === "drafts") void refreshMessages({ silent: true });
           }}
         />
       </Show>

@@ -26,9 +26,9 @@ import {
   SelectValue,
 } from "@ui-sdk/solid/select";
 import { Textarea } from "@ui-sdk/solid/textarea";
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
-import { ApiError, saveDraft, sendMail } from "../api";
-import type { AddressItem, ComposeDraft } from "../types";
+import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { ApiError, attachmentUrl, saveDraft, sendMail } from "../api";
+import type { AddressItem, ComposeDraft, MailAttachment } from "../types";
 import { IconCheck, IconChevronDown, IconClose, IconPaperclip, IconSent } from "./Icons";
 
 export interface ComposeDialogProps {
@@ -37,17 +37,23 @@ export interface ComposeDialogProps {
   addresses: AddressItem[];
   onOpenChange: (open: boolean) => void;
   onSent: () => void;
-  onDraftSaved?: () => void;
+  onDraftSaved?: (options?: { silent?: boolean }) => void;
 }
 
 const MAX_ATTACHMENTS = 10;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const AUTOSAVE_TEXT_MS = 2000;
+const AUTOSAVE_FILES_MS = 350;
 
 function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
   return `send-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function formatSavedTime(date: Date): string {
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 export function ComposeDialog(props: ComposeDialogProps) {
@@ -61,15 +67,30 @@ export function ComposeDialog(props: ComposeDialogProps) {
   const [subject, setSubject] = createSignal("");
   const [text, setText] = createSignal("");
   const [replyToId, setReplyToId] = createSignal<string | undefined>(undefined);
+  const [savedAttachments, setSavedAttachments] = createSignal<MailAttachment[]>([]);
   const [files, setFiles] = createSignal<File[]>([]);
   const [fileError, setFileError] = createSignal<string | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
   const [savingDraft, setSavingDraft] = createSignal(false);
+  const [autoSaving, setAutoSaving] = createSignal(false);
+  const [lastSavedLabel, setLastSavedLabel] = createSignal<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = createSignal(newIdempotencyKey());
 
   let formRef: HTMLFormElement | undefined;
   let bodyRef: HTMLTextAreaElement | undefined;
+  let autoSaveTimer: number | undefined;
+  let lastSavedSignature = "";
+  let hydrated = false;
+
+  function clearAutoSaveTimer() {
+    if (autoSaveTimer !== undefined) {
+      window.clearTimeout(autoSaveTimer);
+      autoSaveTimer = undefined;
+    }
+  }
+
+  onCleanup(clearAutoSaveTimer);
 
   const addressItems = createMemo(() =>
     props.addresses.map((item) => ({
@@ -77,6 +98,23 @@ export function ComposeDialog(props: ComposeDialogProps) {
       label: item.isDefault ? `${item.address} (Default)` : item.address,
     })),
   );
+
+  const remainingFileSlots = createMemo(() =>
+    Math.max(0, MAX_ATTACHMENTS - savedAttachments().length),
+  );
+
+  function draftSignature(): string {
+    return JSON.stringify([
+      from().trim(),
+      collectedTo(),
+      cc().trim(),
+      bcc().trim(),
+      subject(),
+      text(),
+      savedAttachments().map((a) => `${a.id}:${a.name}:${a.size}`),
+      files().map((f) => `${f.name}:${f.size}:${f.lastModified}`),
+    ]);
+  }
 
   createEffect(
     () => {
@@ -88,8 +126,13 @@ export function ComposeDialog(props: ComposeDialogProps) {
       return { draft: props.draft, defaultAddr };
     },
     (state) => {
-      if (!state) return;
+      clearAutoSaveTimer();
+      if (!state) {
+        hydrated = false;
+        return;
+      }
       const { draft, defaultAddr } = state;
+      hydrated = false;
       setDraftId(draft?.id);
       setFrom(draft?.from || defaultAddr);
       setRecipients(
@@ -105,10 +148,14 @@ export function ComposeDialog(props: ComposeDialogProps) {
       setSubject(draft?.subject ?? "");
       setText(draft?.text ?? "");
       setReplyToId(draft?.replyToId);
+      setSavedAttachments(draft?.attachments ? [...draft.attachments] : []);
       setFiles([]);
       setFileError(null);
       setError(null);
+      setLastSavedLabel(null);
       setIdempotencyKey(newIdempotencyKey());
+      lastSavedSignature = draftSignature();
+      hydrated = true;
     },
   );
 
@@ -136,20 +183,39 @@ export function ComposeDialog(props: ComposeDialogProps) {
     setRecipients((current) => current.filter((value) => value !== address));
   }
 
+  function removeSavedAttachment(id: string) {
+    setSavedAttachments((current) => current.filter((att) => att.id !== id));
+    setFileError(null);
+  }
+
   function collectedTo(): string {
     const pending = toDraft().trim();
     return [...recipients(), ...(pending ? [pending] : [])].join(", ");
   }
 
-  async function handleSaveDraft() {
-    if (sending() || savingDraft()) return;
-    setError(null);
+  function hasDraftContent(): boolean {
+    return Boolean(
+      draftId() ||
+        collectedTo() ||
+        cc().trim() ||
+        bcc().trim() ||
+        subject().trim() ||
+        text().trim() ||
+        savedAttachments().length > 0 ||
+        files().length > 0,
+    );
+  }
+
+  async function persistDraft(options: { silent: boolean }): Promise<boolean> {
     const fromAddr = from().trim();
     if (!fromAddr) {
-      setError("Choose a sending alias first.");
-      return;
+      if (!options.silent) setError("Choose a sending alias first.");
+      return false;
     }
-    setSavingDraft(true);
+    const pendingFiles = files();
+    const kept = savedAttachments();
+    if (options.silent) setAutoSaving(true);
+    else setSavingDraft(true);
     try {
       const saved = await saveDraft({
         id: draftId(),
@@ -160,20 +226,68 @@ export function ComposeDialog(props: ComposeDialogProps) {
         subject: subject().trim(),
         text: text(),
         replyToId: replyToId(),
+        files: pendingFiles,
+        keptAttachments: kept,
       });
       setDraftId(saved.id);
-      props.onDraftSaved?.();
-      props.onOpenChange(false);
+      setSavedAttachments(saved.attachments);
+      if (pendingFiles.length > 0) {
+        setFiles((current) => current.filter((f) => !pendingFiles.includes(f)));
+      }
+      lastSavedSignature = draftSignature();
+      setLastSavedLabel(`Saved ${formatSavedTime(new Date())}`);
+      props.onDraftSaved?.({ silent: options.silent });
+      return true;
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save draft.");
+      if (!options.silent) {
+        setError(err instanceof ApiError ? err.message : "Could not save draft.");
+      } else {
+        setLastSavedLabel("Auto-save failed");
+      }
+      return false;
     } finally {
-      setSavingDraft(false);
+      if (options.silent) setAutoSaving(false);
+      else setSavingDraft(false);
     }
+  }
+
+  createEffect(
+    () => {
+      if (!props.open) return null;
+      return {
+        sig: draftSignature(),
+        hasNewFiles: files().length > 0,
+        hasContent: hasDraftContent(),
+        fromAddr: from().trim(),
+      };
+    },
+    (state) => {
+      clearAutoSaveTimer();
+      if (!state || !hydrated || !state.hasContent || !state.fromAddr) return;
+      if (state.sig === lastSavedSignature) return;
+      if (sending() || savingDraft() || autoSaving()) return;
+      const delay = state.hasNewFiles ? AUTOSAVE_FILES_MS : AUTOSAVE_TEXT_MS;
+      autoSaveTimer = window.setTimeout(() => {
+        autoSaveTimer = undefined;
+        if (!props.open || sending() || savingDraft() || autoSaving()) return;
+        if (draftSignature() === lastSavedSignature) return;
+        void persistDraft({ silent: true });
+      }, delay);
+    },
+  );
+
+  async function handleSaveDraft() {
+    if (sending() || savingDraft() || autoSaving()) return;
+    clearAutoSaveTimer();
+    setError(null);
+    const ok = await persistDraft({ silent: false });
+    if (ok) props.onOpenChange(false);
   }
 
   async function handleSubmit(event: SubmitEvent) {
     event.preventDefault();
-    if (sending() || savingDraft()) return;
+    if (sending() || savingDraft() || autoSaving()) return;
+    clearAutoSaveTimer();
     setError(null);
 
     const fromAddr = from().trim();
@@ -205,10 +319,12 @@ export function ComposeDialog(props: ComposeDialogProps) {
         subject: subjectLine,
         text: text(),
         files: files(),
+        keptAttachments: savedAttachments(),
         replyToId: replyToId(),
         idempotencyKey: idempotencyKey(),
       });
       setFiles([]);
+      setSavedAttachments([]);
       setIdempotencyKey(newIdempotencyKey());
       props.onSent();
       props.onOpenChange(false);
@@ -247,7 +363,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
             </DialogClose>
           </header>
           <DialogDescription class="compose-description">
-            Sent via Resend from one of your verified mailbox aliases.
+            Sent via your configured outbound provider from a verified mailbox alias.
           </DialogDescription>
 
           <Show when={error()}>
@@ -398,12 +514,53 @@ export function ComposeDialog(props: ComposeDialogProps) {
           />
 
           <div class="compose-footer">
+            <Show when={savedAttachments().length > 0}>
+              <div class="compose-file-list" aria-label="Saved draft attachments">
+                <For each={savedAttachments()}>
+                  {(att) => (
+                    <div class="compose-file-item">
+                      <span class="attachment-icon" aria-hidden="true">
+                        <IconPaperclip />
+                      </span>
+                      <span class="compose-file-meta">
+                        <Show
+                          when={draftId()}
+                          fallback={<span class="compose-file-name truncate">{att.name}</span>}
+                        >
+                          {(id) => (
+                            <a
+                              class="compose-file-name truncate"
+                              href={attachmentUrl(id(), att.id)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              {att.name}
+                            </a>
+                          )}
+                        </Show>
+                        <span class="compose-file-size">{formatFileSize(att.size)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        class="ghost-icon-btn"
+                        aria-label={`Remove ${att.name}`}
+                        disabled={busy()}
+                        onClick={() => removeSavedAttachment(att.id)}
+                      >
+                        <IconClose />
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+
             <FileInput
               name="files"
               multiple
-              maxFiles={MAX_ATTACHMENTS}
+              maxFiles={remainingFileSlots()}
               maxSize={MAX_ATTACHMENT_BYTES}
-              disabled={busy()}
+              disabled={busy() || remainingFileSlots() === 0}
               value={files()}
               onValueChange={(next) => {
                 setFiles(next);
@@ -418,7 +575,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
               }}
             >
               <Show when={files().length > 0}>
-                <FileInputList class="compose-file-list" aria-label="Attached files">
+                <FileInputList class="compose-file-list" aria-label="Pending attachments">
                   <FileInputItem class="compose-file-item">
                     {({ file }) => (
                       <>
@@ -452,13 +609,19 @@ export function ComposeDialog(props: ComposeDialogProps) {
                     <IconPaperclip />
                     <span>Attach</span>
                   </FileInputTrigger>
-                  <span class="compose-attach-hint">Max {MAX_ATTACHMENTS} files · 10 MB each</span>
+                  <span class="compose-attach-hint">
+                    {autoSaving()
+                      ? "Saving draft…"
+                      : lastSavedLabel()
+                        ? lastSavedLabel()
+                        : `Max ${MAX_ATTACHMENTS} files · 10 MB each`}
+                  </span>
                 </FileInputDropzone>
 
                 <div style={{ display: "flex", gap: "8px", "align-items": "center" }}>
                   <Button
                     type="button"
-                    disabled={busy() || addressItems().length === 0}
+                    disabled={busy() || autoSaving() || addressItems().length === 0}
                     onClick={() => void handleSaveDraft()}
                   >
                     {savingDraft() ? "Saving…" : "Save draft"}
@@ -467,7 +630,7 @@ export function ComposeDialog(props: ComposeDialogProps) {
                     type="submit"
                     class="send-btn"
                     data-variant="solid"
-                    disabled={busy() || addressItems().length === 0}
+                    disabled={busy() || autoSaving() || addressItems().length === 0}
                   >
                     <IconSent />
                     <span>{sending() ? "Sending…" : "Send"}</span>
