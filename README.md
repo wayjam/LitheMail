@@ -25,6 +25,10 @@
   </p>
 
   <p>
+    <strong>English</strong> · <a href="README_zh.md">简体中文</a>
+  </p>
+
+  <p>
     <a href="https://wayjam.github.io/LitheMail/">Live Demo</a> ·
     <a href="#why-lithemail">Highlights</a> ·
     <a href="#interface-showcase">Showcase</a> ·
