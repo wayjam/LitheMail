@@ -11,3 +11,16 @@ if (!root) {
 }
 
 render(() => <App />, root);
+
+if (
+  import.meta.env.MODE !== "demo" &&
+  typeof window !== "undefined" &&
+  window.isSecureContext &&
+  "serviceWorker" in navigator
+) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register("./sw.js").catch(() => {
+      // Service Worker registration is optional progressive enhancement.
+    });
+  });
+}

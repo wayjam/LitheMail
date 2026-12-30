@@ -12,13 +12,31 @@ export const SETTINGS_TABS: readonly SettingsTab[] = [
   "about",
 ];
 
-const ROUTE_QUERY_KEYS = ["mail", "address", "q", "unread"] as const;
+const ROUTE_QUERY_KEYS = [
+  "mail",
+  "address",
+  "q",
+  "unread",
+  "compose",
+  "new_temp",
+  "mailto",
+] as const;
 
 export interface LocationLike {
   pathname: string;
   search: string;
   hash: string;
 }
+
+export interface MailtoDraft {
+  to: string;
+  cc?: string;
+  bcc?: string;
+  subject?: string;
+  body?: string;
+}
+
+export type LaunchAction = { kind: "compose"; draft?: MailtoDraft } | { kind: "new_temp" };
 
 export interface AppRouteState {
   folder: Folder;
@@ -28,6 +46,56 @@ export interface AppRouteState {
   address: string;
   query: string;
   unreadOnly: boolean;
+}
+
+export function parseMailtoHref(raw: string): MailtoDraft | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const withoutScheme = /^mailto:/i.test(trimmed) ? trimmed.slice("mailto:".length) : trimmed;
+  const qIndex = withoutScheme.indexOf("?");
+  const rawRecipients = qIndex === -1 ? withoutScheme : withoutScheme.slice(0, qIndex);
+  const rawQuery = qIndex === -1 ? "" : withoutScheme.slice(qIndex + 1);
+
+  let decodedRecipients = rawRecipients;
+  try {
+    decodedRecipients = decodeURIComponent(rawRecipients);
+  } catch {
+    // Keep raw value if percent-encoding is malformed.
+  }
+
+  const params = new URLSearchParams(rawQuery);
+  const getParam = (name: string): string => {
+    for (const [key, value] of params.entries()) {
+      if (key.toLowerCase() === name) return value.trim();
+    }
+    return "";
+  };
+
+  const toParts = [decodedRecipients.trim(), getParam("to")].filter(Boolean);
+  const to = toParts.join(", ");
+  const cc = getParam("cc") || undefined;
+  const bcc = getParam("bcc") || undefined;
+  const subject = getParam("subject") || undefined;
+  const body = getParam("body") || undefined;
+
+  if (!to && !cc && !bcc && !subject && !body) return null;
+  return { to, cc, bcc, subject, body };
+}
+
+export function parseLaunchAction(loc: LocationLike): LaunchAction | null {
+  const params = new URLSearchParams(loc.search);
+  const mailto = params.get("mailto");
+  if (mailto) {
+    const draft = parseMailtoHref(mailto);
+    return { kind: "compose", draft: draft ?? undefined };
+  }
+  if (params.get("compose") === "1" || params.get("compose") === "true") {
+    return { kind: "compose" };
+  }
+  if (params.get("new_temp") === "1" || params.get("new_temp") === "true") {
+    return { kind: "new_temp" };
+  }
+  return null;
 }
 
 export function isFolder(value: unknown): value is Folder {

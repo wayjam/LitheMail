@@ -54,8 +54,10 @@ import {
 } from "./preferences";
 import {
   type AppRouteState,
+  type MailtoDraft,
   isFolder,
   parseCurrentRoute,
+  parseLaunchAction,
   resetRouteUrl,
   syncRouteUrl,
 } from "./router";
@@ -855,13 +857,16 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     return list.find((item) => item.isDefault)?.address ?? list[0]?.address ?? "";
   }
 
-  function openNewCompose() {
+  function openNewCompose(prefill?: MailtoDraft) {
+    const draft = prefill && typeof prefill === "object" && "to" in prefill ? prefill : undefined;
     setDrawerOpen(false);
     setComposeDraft({
       from: preferredSenderAlias(),
-      to: "",
-      subject: "",
-      text: "",
+      to: draft?.to ?? "",
+      cc: draft?.cc ?? "",
+      bcc: draft?.bcc ?? "",
+      subject: draft?.subject ?? "",
+      text: draft?.body ?? "",
     });
     setComposeOpen(true);
   }
@@ -1193,8 +1198,9 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
 
   onSettled(() => {
     disposed = false;
+    const launchAction = parseLaunchAction(window.location);
     void loadSessionRole();
-    void loadAddresses();
+    const addressesReady = loadAddresses();
     void loadMessages();
 
     const deepLinkId = props.initialMailId ?? initialRoute.mailId;
@@ -1202,6 +1208,16 @@ function MailboxWorkspace(props: MailboxWorkspaceProps) {
     if (deepLinkId) {
       props.onConsumeInitialMailId();
       void openMessage(deepLinkId, { syncUrl: false, animate: false, syncFolder: true });
+    }
+    if (launchAction) {
+      void addressesReady.then(() => {
+        if (disposed) return;
+        if (launchAction.kind === "compose") {
+          openNewCompose(launchAction.draft);
+        } else if (launchAction.kind === "new_temp") {
+          void handleCreateTempAddress({ autoPurge: tempAutoPurge() });
+        }
+      });
     }
 
     const onPopState = () => {

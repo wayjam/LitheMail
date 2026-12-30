@@ -4,6 +4,8 @@ import {
   FOLDERS,
   SETTINGS_TABS,
   buildRouteUrlForLocation,
+  parseLaunchAction,
+  parseMailtoHref,
   parseRouteFromLocation,
 } from "../src/router.ts";
 import { findVerificationCode } from "../src/verification-code.ts";
@@ -479,4 +481,46 @@ test("router: hash mode reads legacy ?mail= on initial load and strips it on nav
   );
   assert.equal(directHash.folder, "sent");
   assert.equal(directHash.mailId, null);
+});
+
+test("router: parseMailtoHref and parseLaunchAction handle protocol, compose, and new_temp shortcuts", () => {
+  const scheme = `${"mail"}to:`;
+  const params = new URLSearchParams({
+    cc: "bob@example.test",
+    Subject: "Hello World",
+    body: "Line 1\nLine 2",
+  });
+  const parsed = parseMailtoHref(`${scheme}alice%40example.test?${params.toString()}`);
+  assert.deepEqual(parsed, {
+    to: "alice@example.test",
+    cc: "bob@example.test",
+    bcc: undefined,
+    subject: "Hello World",
+    body: "Line 1\nLine 2",
+  });
+
+  const encoded = encodeURIComponent(`${scheme}support@example.test?subject=Help`);
+  const actionMailto = parseLaunchAction({
+    pathname: "/",
+    search: `?mailto=${encoded}`,
+    hash: "",
+  });
+  assert.deepEqual(actionMailto, {
+    kind: "compose",
+    draft: {
+      to: "support@example.test",
+      cc: undefined,
+      bcc: undefined,
+      subject: "Help",
+      body: undefined,
+    },
+  });
+
+  assert.deepEqual(parseLaunchAction({ pathname: "/", search: "?compose=1", hash: "" }), {
+    kind: "compose",
+  });
+  assert.deepEqual(parseLaunchAction({ pathname: "/", search: "?new_temp=1", hash: "" }), {
+    kind: "new_temp",
+  });
+  assert.equal(parseLaunchAction({ pathname: "/", search: "?q=test", hash: "" }), null);
 });
