@@ -8,7 +8,8 @@
   "scripts": {
     "build": "vite build",
     "build:demo": "vite build --mode demo",
-    "check": "tsc --noEmit && tsc --project worker/tsconfig.json --noEmit",
+    "check": "tsc --noEmit && tsc --project worker/tsconfig.json --noEmit && node scripts/check-file-lines.mjs",
+    "check:lines": "node scripts/check-file-lines.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",

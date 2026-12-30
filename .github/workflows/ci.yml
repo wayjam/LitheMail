@@ -34,7 +34,7 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      - name: Typecheck
+      - name: Typecheck & File Line Limits
         run: pnpm check
 
       - name: Build

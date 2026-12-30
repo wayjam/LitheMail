@@ -1130,3 +1130,66 @@ test("ops: GET /api/admin/status enforces admin-only auth and never leaks raw se
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("engineering: check-file-lines enforces default cap, legacy ratchet ceiling, and stale ratchet detection", async () => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { checkFileLines } = await import("./check-file-lines.mjs");
+
+  const dir = await mkdtemp(join(tmpdir(), "mw-lines-"));
+  try {
+    await mkdir(join(dir, "src"), { recursive: true });
+    await writeFile(join(dir, "src/ok.ts"), "a\n".repeat(10));
+    await writeFile(join(dir, "src/too-long.ts"), "a\n".repeat(25));
+    await writeFile(join(dir, "src/legacy.ts"), "a\n".repeat(30));
+
+    // 1. Over default limit fails; legacy within ratchet passes
+    const r1 = checkFileLines({
+      rootDir: dir,
+      dirs: ["src"],
+      defaultLimit: 20,
+      legacyLimits: { "src/legacy.ts": 30 },
+    });
+    assert.equal(r1.ok, false);
+    assert.equal(r1.violations.length, 1);
+    assert.equal(r1.violations[0].file, "src/too-long.ts");
+
+    // 2. Legacy growing by +1 line fails
+    await writeFile(join(dir, "src/too-long.ts"), "a\n".repeat(15));
+    await writeFile(join(dir, "src/legacy.ts"), "a\n".repeat(31));
+    const r2 = checkFileLines({
+      rootDir: dir,
+      dirs: ["src"],
+      defaultLimit: 20,
+      legacyLimits: { "src/legacy.ts": 30 },
+    });
+    assert.equal(r2.ok, false);
+    assert.equal(r2.violations[0].file, "src/legacy.ts");
+    assert.equal(r2.violations[0].isLegacy, true);
+
+    // 3. Stale ratchet detected when legacy file drops <= defaultLimit
+    await writeFile(join(dir, "src/legacy.ts"), "a\n".repeat(18));
+    const r3 = checkFileLines({
+      rootDir: dir,
+      dirs: ["src"],
+      defaultLimit: 20,
+      legacyLimits: { "src/legacy.ts": 30 },
+    });
+    assert.equal(r3.ok, false);
+    assert.equal(r3.staleRatchets.length, 1);
+    assert.equal(r3.staleRatchets[0].file, "src/legacy.ts");
+
+    // 4. Clean pass when all files are within defaultLimit and no stale ratchets
+    const r4 = checkFileLines({
+      rootDir: dir,
+      dirs: ["src"],
+      defaultLimit: 20,
+      legacyLimits: {},
+    });
+    assert.equal(r4.ok, true);
+    assert.equal(r4.checkedCount, 3);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
