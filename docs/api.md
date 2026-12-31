@@ -36,6 +36,18 @@ App Tokens work in either format:
 | `GET /jmap/download/:accountId/:blobId/:name` | Download an attachment or raw message blob |
 | `GET /jmap/eventsource` | EventSource change stream |
 
+### DNS Autodiscovery (RFC 8620 §2.2)
+
+Clients that discover JMAP automatically from an email address (`user@example.com`) probe `https://example.com/.well-known/jmap` and the `_jmap._tcp.example.com` DNS `SRV` record.
+
+When LitheMail is hosted on a subdomain (e.g., `mail.example.com`) rather than the apex domain, add a `SRV` record pointing to that host and port:
+
+```text
+_jmap._tcp.example.com  3600  IN  SRV  0 1 443 mail.example.com
+```
+
+Unauthenticated requests to `/jmap/session` return `401 Unauthorized` with `WWW-Authenticate: Basic realm="LitheMail JMAP", charset="UTF-8"`, allowing clients to verify JMAP support during discovery.
+
 ### Supported JMAP Methods
 
 - **Core**: `Core/echo`

@@ -1847,7 +1847,11 @@ export const jmapRoutes = new Hono<JmapEnv>();
 
 const requireJmapAuth: MiddlewareHandler<JmapEnv> = async (c, next) => {
   const auth = await authenticateJmap(c.req.raw, c.env);
-  if (!auth) throw new HttpError(401, "Sign in or provide a valid JMAP app token.");
+  if (!auth) {
+    throw new HttpError(401, "Sign in or provide a valid JMAP app token.", {
+      "WWW-Authenticate": 'Basic realm="LitheMail JMAP", charset="UTF-8"',
+    });
+  }
   if (auth.via === "cookie" && c.req.method !== "GET" && c.req.method !== "HEAD") {
     const origin = new URL(c.req.url).origin;
     if (c.req.header("origin") !== origin) {

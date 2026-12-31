@@ -152,6 +152,11 @@ DATA_DIR=./data INBOUND_RELAY_SECRET="<random-secret>" pnpm start:node
 
 **设置 → MCP** 页面内置了适用于 Claude Desktop、Cursor、Claude Code CLI 和 `curl` 的一键复制配置片段。有关 App Token 鉴权、权限边界及 JMAP 请求示例，请参阅 [docs/api.md](docs/api.md)。
 
+> **JMAP 自动发现（RFC 8620 §2.2）：** 若 LitheMail 部署在子域名（如 `mail.example.com`），而邮箱地址使用根域名（如 `user@example.com`），请添加如下 DNS `SRV` 记录，以便 Hyperbox 等客户端自动发现 JMAP：
+> ```text
+> _jmap._tcp.example.com  3600  IN  SRV  0 1 443 mail.example.com
+> ```
+
 <details>
 <summary><strong>生产环境密钥与环境变量说明</strong></summary>
 
