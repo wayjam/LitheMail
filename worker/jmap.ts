@@ -11,7 +11,16 @@ import {
 import type { Env } from "./env";
 import { HttpError } from "./http";
 import { handleEmailImport, handleMailboxSet } from "./jmap-import";
-import { buildMailboxList, filterAndSortMailboxes, resolveEmailAnchorPosition } from "./jmap-query";
+import {
+  buildEmailHeaders,
+  buildIdentityList,
+  buildMailboxList,
+  buildSyntheticRfc5322,
+  decodeIdentityId,
+  filterAndSortMailboxes,
+  parseBlobRef,
+  resolveEmailAnchorPosition,
+} from "./jmap-query";
 import {
   type Attachment,
   GENERIC_TYPE,
@@ -796,7 +805,7 @@ async function handleEmailGet(
 
       const fullObj: Record<string, unknown> = {
         id: row.id,
-        blobId: row.raw_key ? `raw:${row.id}` : `body:${row.id}`,
+        blobId: row.raw_key ? `raw-${row.id}` : `body-${row.id}`,
         threadId: row.thread_id ?? `t-${row.id}`,
         mailboxIds: { [row.mailbox]: true },
         keywords: parseKeywords(row.keywords, row.unread),
@@ -805,6 +814,7 @@ async function handleEmailGet(
           (body ? encoder.encode(body.text + body.html).byteLength : row.preview.length),
         receivedAt: row.date,
         sentAt: row.date,
+        headers: buildEmailHeaders(row),
         messageId: row.internet_message_id ? [row.internet_message_id.replace(/^<|>$/g, "")] : null,
         inReplyTo: null,
         references: row.internet_references
@@ -821,7 +831,7 @@ async function handleEmailGet(
         hasAttachment: atts.length > 0,
         attachments: atts.map((a) => ({
           partId: `att-${a.position}`,
-          blobId: `att:${row.id}:${a.position}`,
+          blobId: `att-${row.id}-${a.position}`,
           size: a.size,
           name: a.name,
           type: a.type,
@@ -1114,7 +1124,7 @@ async function handleEmailSet(
           const [clientId] = createEntries[0];
           created[clientId] = {
             id: existingMsg.id,
-            blobId: `body:${existingMsg.id}`,
+            blobId: `body-${existingMsg.id}`,
             threadId: existingMsg.thread_id ?? `t-${existingMsg.id}`,
             size: existingMsg.size,
           };
@@ -1281,7 +1291,7 @@ async function handleEmailSet(
 
         created[clientId] = {
           id,
-          blobId: `body:${id}`,
+          blobId: `body-${id}`,
           threadId,
           size,
         };
@@ -1371,43 +1381,15 @@ async function handleIdentityGet(
   accountId: number,
 ): Promise<Record<string, unknown>> {
   const accountStr = requireAccountId(args, accountId);
-  const db = getDb(env.DB);
-  const rows = await db
-    .select({
-      address: mailAddresses.address,
-      isDefault: mailAddresses.isDefault,
-      enabled: mailAddresses.enabled,
-    })
+  const rows = await getDb(env.DB)
+    .select({ address: mailAddresses.address, isDefault: mailAddresses.isDefault })
     .from(mailAddresses)
     .where(and(eq(mailAddresses.accountId, accountId), eq(mailAddresses.enabled, 1)))
     .orderBy(desc(mailAddresses.isDefault), asc(mailAddresses.address));
-
   const requestedIds = Array.isArray(args.ids)
     ? args.ids.filter((id): id is string => typeof id === "string")
     : null;
-  const byId = new Map(rows.map((r) => [r.address, r]));
-  const list: Array<Record<string, unknown>> = [];
-  const notFound: string[] = [];
-
-  for (const id of requestedIds ?? rows.map((r) => r.address)) {
-    const row = byId.get(id);
-    if (!row) {
-      notFound.push(id);
-      continue;
-    }
-    list.push({
-      id: row.address,
-      name: "",
-      email: row.address,
-      replyTo: null,
-      bcc: null,
-      textSignature: "",
-      htmlSignature: "",
-      mayDelete: false,
-      xIsDefault: row.isDefault === 1,
-    });
-  }
-
+  const { list, notFound } = buildIdentityList(rows, requestedIds);
   return {
     accountId: accountStr,
     state: await getEntityState(env.DB, accountId, "Identity"),
@@ -1501,7 +1483,9 @@ async function handleEmailSubmissionSet(
         if (!emailRow) throw new JmapMethodError("notFound", "Email not found.");
 
         const from = (
-          typeof sub.identityId === "string" && sub.identityId ? sub.identityId : emailRow.alias
+          typeof sub.identityId === "string" && sub.identityId
+            ? decodeIdentityId(sub.identityId)
+            : emailRow.alias
         )
           .trim()
           .toLowerCase();
@@ -2049,10 +2033,10 @@ jmapRoutes.get("/download/:accountId/:blobId/:name", async (c) => {
   const name = decodeURIComponent(c.req.param("name") || "download");
   const queryType = c.req.query("type");
 
-  if (blobId.startsWith("att:")) {
-    const [, mailId, pos] = blobId.split(":");
-    if (!mailId || !pos || !/^[1-9]\d{0,8}$/.test(pos))
-      throw new HttpError(404, "Attachment not found.");
+  const blobRef = parseBlobRef(blobId);
+
+  if (blobRef?.kind === "att") {
+    const { mailId, pos } = blobRef;
     const db = getDb(c.env.DB);
     const [file] = await db
       .select({ name: mailAttachments.name })
@@ -2061,7 +2045,7 @@ jmapRoutes.get("/download/:accountId/:blobId/:name", async (c) => {
       .where(
         and(
           eq(mailMessages.id, mailId),
-          eq(mailAttachments.position, Number(pos)),
+          eq(mailAttachments.position, pos),
           eq(mailMessages.accountId, accountId),
         ),
       )
@@ -2069,14 +2053,14 @@ jmapRoutes.get("/download/:accountId/:blobId/:name", async (c) => {
     if (!file) throw new HttpError(404, "Attachment not found.");
     return download(
       c.env,
-      contentKey(mailId, pos),
+      contentKey(mailId, String(pos)),
       name === "file" ? file.name : name || file.name,
       queryType || GENERIC_TYPE,
     );
   }
 
-  if (blobId.startsWith("raw:")) {
-    const mailId = blobId.slice(4);
+  if (blobRef?.kind === "raw") {
+    const { mailId } = blobRef;
     const db = getDb(c.env.DB);
     const [row] = await db
       .select({ rawKey: mailMessages.rawKey })
@@ -2087,21 +2071,27 @@ jmapRoutes.get("/download/:accountId/:blobId/:name", async (c) => {
     return download(c.env, row.rawKey, name || "message.eml", queryType || "message/rfc822");
   }
 
-  if (blobId.startsWith("body:")) {
-    const mailId = blobId.slice(5);
+  if (blobRef?.kind === "body") {
+    const { mailId } = blobRef;
     const row = await c.env.DB.prepare(
-      "SELECT text_body, html_body, body_key FROM mail_messages WHERE id = ? AND account_id = ?",
+      `SELECT sender, recipients, cc, bcc, subject, date, internet_message_id,
+              internet_references, list_unsubscribe, text_body, html_body, body_key
+       FROM mail_messages WHERE id = ? AND account_id = ?`,
     )
       .bind(mailId, accountId)
-      .first<{ text_body: string | null; html_body: string | null; body_key: string | null }>();
+      .first<MailRow>();
     if (!row) throw new HttpError(404, "Message not found.");
-    const text = row.body_key
-      ? ((await c.env.MAIL.get(row.body_key).then((o) => o?.json<MailBody>()))?.text ?? "")
-      : (row.text_body ?? "");
-    return new Response(text, {
+    const bodyObj: MailBody = row.body_key
+      ? ((await c.env.MAIL.get(row.body_key).then((o) => o?.json<MailBody>())) ?? {
+          text: "",
+          html: "",
+        })
+      : { text: row.text_body ?? "", html: row.html_body ?? "" };
+    const rfc5322 = buildSyntheticRfc5322(row, bodyObj);
+    return new Response(rfc5322, {
       headers: {
         "Cache-Control": "private, no-store",
-        "Content-Type": queryType || "text/plain; charset=utf-8",
+        "Content-Type": queryType || "message/rfc822",
         "X-Content-Type-Options": "nosniff",
       },
     });

@@ -36,11 +36,14 @@ App Tokens work in either format:
 | `GET /jmap/download/:accountId/:blobId/:name` | Download an attachment or raw message blob |
 | `GET /jmap/eventsource` | EventSource change stream |
 
-### DNS Autodiscovery (RFC 8620 §2.2)
+### Autodiscovery (RFC 8620 §2.2)
 
 Clients that discover JMAP automatically from an email address (`user@example.com`) probe `https://example.com/.well-known/jmap` and the `_jmap._tcp.example.com` DNS `SRV` record.
 
-When LitheMail is hosted on a subdomain (e.g., `mail.example.com`) rather than the apex domain, add a `SRV` record pointing to that host and port:
+When LitheMail is hosted on a subdomain (e.g., `mail.example.com`) rather than the apex domain:
+
+- **Cloudflare Workers (proxied):** Add a Cloudflare Redirect Rule matching `https://example.com/.well-known/jmap` and returning `307` → `https://mail.example.com/jmap/session`. Do **not** point a `_jmap._tcp` SRV record at a proxied Cloudflare hostname, because Cloudflare rewrites the returned target to `_dc-srv.<hash>…`, which fails HTTPS TLS verification.
+- **Self-hosted (DNS-only / grey cloud):** Add a DNS `SRV` record pointing to your mail host and port:
 
 ```text
 _jmap._tcp.example.com  3600  IN  SRV  0 1 443 mail.example.com
@@ -51,9 +54,9 @@ Unauthenticated requests to `/jmap/session` return `401 Unauthorized` with `WWW-
 ### Supported JMAP Methods
 
 - **Core**: `Core/echo`
-- **Mailbox**: `Mailbox/get`, `Mailbox/changes`
+- **Mailbox**: `Mailbox/get`, `Mailbox/query`, `Mailbox/set`, `Mailbox/changes`
 - **Thread**: `Thread/get`, `Thread/changes`
-- **Email**: `Email/query`, `Email/get`, `Email/changes`, `Email/set`
+- **Email**: `Email/query` (including `anchor`/`anchorOffset`), `Email/get`, `Email/changes`, `Email/set`, `Email/import`
 - **Identity**: `Identity/get`, `Identity/changes`
 - **EmailSubmission**: `EmailSubmission/get`, `EmailSubmission/set`, `EmailSubmission/changes`
 

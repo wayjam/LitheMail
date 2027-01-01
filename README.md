@@ -152,10 +152,12 @@ Then set `RELAY_TARGET_URL=https://<your-domain>/inbound/relay` and the matching
 
 Copy-ready snippets for Claude Desktop, Cursor, Claude Code CLI, and `curl` are built into **Settings → MCP**. See [docs/api.md](docs/api.md) for App Token authentication, scope boundaries, and JMAP examples.
 
-> **JMAP Autodiscovery (RFC 8620 §2.2):** If LitheMail is hosted on a subdomain (e.g. `mail.example.com`) while your email addresses use the apex domain (`user@example.com`), add a DNS `SRV` record so clients like Hyperbox can auto-discover JMAP:
-> ```text
-> _jmap._tcp.example.com  3600  IN  SRV  0 1 443 mail.example.com
-> ```
+> **JMAP Autodiscovery (RFC 8620 §2.2):** If LitheMail is hosted on a subdomain (e.g. `mail.example.com`) while your email addresses use the apex domain (`user@example.com`), expose discovery on the apex domain so clients like Hyperbox can auto-discover JMAP:
+> - **Cloudflare Workers (proxied):** Add a Redirect Rule redirecting `https://example.com/.well-known/jmap` (`307`) → `https://mail.example.com/jmap/session` (recommended — Cloudflare rewrites SRV targets pointing to proxied hosts to `_dc-srv.…`, breaking TLS checks).
+> - **Self-hosted (DNS-only / grey cloud):** Add a DNS `SRV` record:
+>   ```text
+>   _jmap._tcp.example.com  3600  IN  SRV  0 1 443 mail.example.com
+>   ```
 
 <details>
 <summary><strong>Production Secrets &amp; Environment Variables</strong></summary>
