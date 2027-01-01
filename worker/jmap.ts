@@ -10,6 +10,8 @@ import {
 } from "./draft-attachments";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { handleEmailImport, handleMailboxSet } from "./jmap-import";
+import { buildMailboxList, filterAndSortMailboxes, resolveEmailAnchorPosition } from "./jmap-query";
 import {
   type Attachment,
   GENERIC_TYPE,
@@ -301,46 +303,7 @@ async function handleMailboxGet(
 
   const byBox = new Map(countsRes.results.map((r) => [r.mailbox, r]));
   const unreadByAlias = Object.fromEntries(aliasRes.results.map((r) => [r.alias, r.unread]));
-
-  const list: Array<Record<string, unknown>> = [];
-  const notFound: string[] = [];
-
-  const targetIds = requestedIds ?? MAILBOX_DEFS.map((m) => m.id);
-  for (const id of targetIds) {
-    const def = MAILBOX_DEFS.find((m) => m.id === id);
-    if (!def) {
-      notFound.push(id);
-      continue;
-    }
-    const stats = byBox.get(def.id);
-    const entry: Record<string, unknown> = {
-      id: def.id,
-      name: def.name,
-      parentId: null,
-      role: def.role,
-      sortOrder: def.sortOrder,
-      totalEmails: stats?.total ?? 0,
-      unreadEmails: stats?.unread ?? 0,
-      totalThreads: stats?.total_threads ?? 0,
-      unreadThreads: stats?.unread_threads ?? 0,
-      myRights: {
-        mayReadItems: true,
-        mayAddItems: true,
-        mayRemoveItems: true,
-        maySetSeen: true,
-        maySetKeywords: true,
-        mayCreateChild: false,
-        mayRename: false,
-        mayDelete: false,
-        maySubmit: true,
-      },
-      isSubscribed: true,
-    };
-    if (def.id === "inbox") {
-      entry.xUnreadByAlias = unreadByAlias;
-    }
-    list.push(entry);
-  }
+  const { list, notFound } = buildMailboxList(MAILBOX_DEFS, requestedIds, byBox, unreadByAlias);
 
   return {
     accountId: accountStr,
@@ -607,6 +570,24 @@ async function handleEmailQuery(
   const state = await getEntityState(env.DB, accountId, "Email");
   const calculateTotal = args.calculateTotal === true;
   const collapseThreads = args.collapseThreads === true;
+
+  if (typeof args.anchor === "string" && args.anchor) {
+    const offset =
+      typeof args.anchorOffset === "number" && Number.isFinite(args.anchorOffset)
+        ? Math.trunc(args.anchorOffset)
+        : 0;
+    const resolved = await resolveEmailAnchorPosition(env, args.anchor, offset, {
+      collapseThreads,
+      whereSql,
+      cursorClause,
+      orderBy,
+      queryParams,
+    });
+    if (resolved === null) {
+      throw new JmapMethodError("anchorNotFound", "Anchor email was not found in query results.");
+    }
+    position = resolved;
+  }
 
   const listQuery = collapseThreads
     ? env.DB.prepare(
@@ -1911,6 +1892,13 @@ jmapRoutes.post("/api", async (c) => {
         methodResponses,
       );
 
+      const recordCreated = (created: unknown) => {
+        if (!created || typeof created !== "object") return;
+        for (const [cid, obj] of Object.entries(created as Record<string, { id?: string }>)) {
+          if (obj?.id) creationIds.set(cid, obj.id);
+        }
+      };
+
       let result: Record<string, unknown>;
       switch (methodName) {
         case "Core/echo":
@@ -1918,6 +1906,26 @@ jmapRoutes.post("/api", async (c) => {
           break;
         case "Mailbox/get":
           result = await handleMailboxGet(resolvedArgs, c.env, accountId);
+          break;
+        case "Mailbox/query": {
+          const { ids, position, total } = filterAndSortMailboxes(MAILBOX_DEFS, resolvedArgs);
+          result = {
+            accountId: requireAccountId(resolvedArgs, accountId),
+            queryState: await getEntityState(c.env.DB, accountId, "Mailbox"),
+            canCalculateChanges: false,
+            position,
+            ids,
+            ...(resolvedArgs.calculateTotal === true ? { total } : {}),
+          };
+          break;
+        }
+        case "Mailbox/set":
+          result = handleMailboxSet(
+            resolvedArgs,
+            requireAccountId(resolvedArgs, accountId),
+            await getEntityState(c.env.DB, accountId, "Mailbox"),
+            MAILBOX_DEFS,
+          );
           break;
         case "Mailbox/changes":
           result = await handleEntityChanges("Mailbox", resolvedArgs, c.env, accountId);
@@ -1939,13 +1947,19 @@ jmapRoutes.post("/api", async (c) => {
           break;
         case "Email/set":
           result = await handleEmailSet(resolvedArgs, c.env, accountId, idempotencyHeader);
-          if (result.created && typeof result.created === "object") {
-            for (const [cid, createdObj] of Object.entries(
-              result.created as Record<string, { id?: string }>,
-            )) {
-              if (createdObj?.id) creationIds.set(cid, createdObj.id);
-            }
-          }
+          recordCreated(result.created);
+          break;
+        case "Email/import":
+          result = await handleEmailImport(
+            resolvedArgs,
+            c.env,
+            accountId,
+            requireAccountId(resolvedArgs, accountId),
+            await getEntityState(c.env.DB, accountId, "Email"),
+            MAILBOX_DEFS,
+            () => getEntityState(c.env.DB, accountId, "Email"),
+          );
+          recordCreated(result.created);
           break;
         case "Identity/get":
           result = await handleIdentityGet(resolvedArgs, c.env, accountId);
