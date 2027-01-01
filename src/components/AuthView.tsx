@@ -55,6 +55,7 @@ export function AuthView(props: AuthViewProps) {
   const [joining, setJoining] = createSignal(false);
 
   const [code, setCode] = createSignal("");
+  const [useRecoveryCode, setUseRecoveryCode] = createSignal(false);
   const [newPassword, setNewPassword] = createSignal("");
   const [confirmPassword, setConfirmPassword] = createSignal("");
   const [submitting, setSubmitting] = createSignal(false);
@@ -216,6 +217,7 @@ export function AuthView(props: AuthViewProps) {
   function backToLogin() {
     setLocalError(null);
     setCode("");
+    setUseRecoveryCode(false);
     setNewPassword("");
     setConfirmPassword("");
     props.onPhaseChange({ kind: "login", error: null });
@@ -410,18 +412,89 @@ export function AuthView(props: AuthViewProps) {
                   </Show>
 
                   <form class="auth-form" onSubmit={handleVerifySubmit}>
-                    <Field name="code">
-                      <FieldLabel>Verification or recovery code</FieldLabel>
-                      <Input
-                        type="text"
-                        autocomplete="one-time-code"
-                        inputmode="text"
-                        placeholder="123456 or recovery code"
-                        required
-                        value={code()}
-                        onValueChange={(next) => setCode(next)}
-                      />
-                    </Field>
+                    <input
+                      type="email"
+                      name="username"
+                      autocomplete="username"
+                      value={verifyPhase().email}
+                      readonly
+                      tabindex={-1}
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        width: "1px",
+                        height: "1px",
+                        padding: "0",
+                        margin: "-1px",
+                        overflow: "hidden",
+                        clip: "rect(0, 0, 0, 0)",
+                        "white-space": "nowrap",
+                        border: "0",
+                      }}
+                    />
+
+                    <Show
+                      when={useRecoveryCode()}
+                      fallback={
+                        <Field name="totp">
+                          <FieldLabel>6-digit verification code</FieldLabel>
+                          <Input
+                            id="totp-code"
+                            type="text"
+                            name="totp"
+                            autocomplete="one-time-code"
+                            inputmode="numeric"
+                            pattern="[0-9]{6}"
+                            maxlength={6}
+                            placeholder="123456"
+                            required
+                            value={code()}
+                            onValueChange={(next) => setCode(next)}
+                          />
+                        </Field>
+                      }
+                    >
+                      <Field name="recoveryCode">
+                        <FieldLabel>Recovery code</FieldLabel>
+                        <Input
+                          id="recovery-code"
+                          type="text"
+                          name="recoveryCode"
+                          autocomplete="off"
+                          inputmode="text"
+                          placeholder="Enter recovery code"
+                          required
+                          value={code()}
+                          onValueChange={(next) => setCode(next)}
+                        />
+                      </Field>
+                    </Show>
+
+                    <div>
+                      <button
+                        type="button"
+                        disabled={submitting()}
+                        style={{
+                          background: "none",
+                          border: "0",
+                          padding: "0",
+                          color: "var(--fg-secondary)",
+                          "font-size": "0.8125rem",
+                          cursor: "pointer",
+                          "text-decoration": "underline",
+                          "text-underline-offset": "3px",
+                        }}
+                        onClick={() => {
+                          setLocalError(null);
+                          setCode("");
+                          setUseRecoveryCode((prev) => !prev);
+                        }}
+                      >
+                        {useRecoveryCode()
+                          ? "Use a 6-digit authenticator code instead"
+                          : "Use a recovery code instead"}
+                      </button>
+                    </div>
 
                     <div class="auth-actions auth-actions-split">
                       <Button type="button" onClick={backToLogin} disabled={submitting()}>
@@ -490,6 +563,27 @@ export function AuthView(props: AuthViewProps) {
                   </div>
 
                   <form class="auth-form" onSubmit={handleVerifySubmit}>
+                    <input
+                      type="email"
+                      name="username"
+                      autocomplete="username"
+                      value={setupPhase().email}
+                      readonly
+                      tabindex={-1}
+                      aria-hidden="true"
+                      style={{
+                        position: "absolute",
+                        width: "1px",
+                        height: "1px",
+                        padding: "0",
+                        margin: "-1px",
+                        overflow: "hidden",
+                        clip: "rect(0, 0, 0, 0)",
+                        "white-space": "nowrap",
+                        border: "0",
+                      }}
+                    />
+
                     <Field
                       name="newPassword"
                       invalid={
