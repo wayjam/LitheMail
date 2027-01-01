@@ -82,8 +82,14 @@ export async function syncDraftAttachments(
     const blobId = typeof a.blobId === "string" ? a.blobId : "";
     if (!blobId) continue;
 
-    if (blobId.startsWith(`att:${messageId}:`)) {
-      const oldPos = Number(blobId.slice(`att:${messageId}:`.length));
+    const legacyPrefix = `att:${messageId}:`;
+    const rfcPrefix = `att-${messageId}-`;
+    if (blobId.startsWith(rfcPrefix) || blobId.startsWith(legacyPrefix)) {
+      const oldPos = Number(
+        blobId.startsWith(rfcPrefix)
+          ? blobId.slice(rfcPrefix.length)
+          : blobId.slice(legacyPrefix.length),
+      );
       const meta = existingByPos.get(oldPos);
       if (!meta) throw new DraftAttachmentError("blobNotFound", `Attachment ${blobId} not found.`);
       totalBytes += meta.size;

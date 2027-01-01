@@ -1411,7 +1411,7 @@ test("draft attachments: upload, save, reload, update (keep + add + remove), sen
     const atts1 = createRes.methodResponses[1][1].list[0].attachments;
     assert.equal(atts1.length, 1);
     assert.equal(atts1[0].name, "one.txt");
-    assert.equal(atts1[0].blobId, `att:${draftId}:1`);
+    assert.equal(atts1[0].blobId, `att-${draftId}-1`);
 
     // 2. Upload second file, update draft to keep first + add second
     const blob2 = await uploadBlob("second-attachment-content");
@@ -1424,7 +1424,7 @@ test("draft attachments: upload, save, reload, update (keep + add + remove), sen
             [draftId]: {
               subject: "Draft v2",
               attachments: [
-                { blobId: `att:${draftId}:1`, name: "one.txt", type: "text/plain" },
+                { blobId: `att-${draftId}-1`, name: "one.txt", type: "text/plain" },
                 { blobId: blob2.blobId, name: "two.txt", type: "text/plain" },
               ],
             },
@@ -1450,7 +1450,7 @@ test("draft attachments: upload, save, reload, update (keep + add + remove), sen
           accountId: "1",
           update: {
             [draftId]: {
-              attachments: [{ blobId: `att:${draftId}:2`, name: "two.txt", type: "text/plain" }],
+              attachments: [{ blobId: `att-${draftId}-2`, name: "two.txt", type: "text/plain" }],
             },
           },
         },
@@ -1461,7 +1461,7 @@ test("draft attachments: upload, save, reload, update (keep + add + remove), sen
     const atts3 = update2.methodResponses[1][1].list[0].attachments;
     assert.equal(atts3.length, 1);
     assert.equal(atts3[0].name, "two.txt");
-    assert.equal(atts3[0].blobId, `att:${draftId}:1`);
+    assert.equal(atts3[0].blobId, `att-${draftId}-1`);
 
     // Verify kept attachment bytes at position 1 and stale position 2 removed from R2
     const keptObj = await env.MAIL.get(`mail/${draftId}/attachments/1`);

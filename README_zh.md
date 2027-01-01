@@ -152,6 +152,8 @@ DATA_DIR=./data INBOUND_RELAY_SECRET="<random-secret>" pnpm start:node
 
 **设置 → MCP** 页面内置了适用于 Claude Desktop、Cursor、Claude Code CLI 和 `curl` 的一键复制配置片段。有关 App Token 鉴权、权限边界及 JMAP 请求示例，请参阅 [docs/api.md](docs/api.md)。
 
+> **客户端鉴权提示：** 第三方 JMAP 客户端（如 Hyperbox、`aerc`、`Twake Mail`、`Ltt.rs`）**不能填写网页登录密码**（HTTP Basic 不支持 TOTP 两步认证 / Passkey）。请先在 **设置 → 安全 → JMAP 与应用令牌** 中创建一个 **App Token**（`mw_jmap_…`），再将其作为客户端密码填入。
+
 > **JMAP 自动发现（RFC 8620 §2.2）：** 若 LitheMail 部署在子域名（如 `mail.example.com`），而邮箱地址使用根域名（如 `user@example.com`），请在根域名暴露自动发现入口，以便 Hyperbox 等客户端自动识别 JMAP：
 > - **Cloudflare Workers（橙云代理）：** 添加一条 Redirect Rule，将 `https://example.com/.well-known/jmap` `307` 重定向至 `https://mail.example.com/jmap/session`（推荐；指向橙云主机名的 SRV 记录会被 Cloudflare 改写为 `_dc-srv.…`，导致 TLS 校验失败）。
 > - **自托管（灰云 / 仅 DNS）：** 添加 DNS `SRV` 记录：
